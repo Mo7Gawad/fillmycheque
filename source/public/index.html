@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<!--
+  fillmycheque - sign in (email and password, then the emailed code)
+  Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · fillmycheque</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script type="module" src="/js/pages/signin.js"></script>
+</head>
+<body class="auth">
+  <main class="auth-main">
+
+    <!-- Step 1: email and password -->
+    <section class="card auth-card" id="step-password" aria-labelledby="signin-title">
+      <span class="step-pill">Step 1 of 2</span>
+      <h1 id="signin-title" class="auth-brand" tabindex="-1">
+        <img class="auth-brand__icon" src="/assets/icon.svg" alt="" width="26" height="26">
+        fillmycheque
+      </h1>
+      <p class="auth-lead">Sign in with your email and password. We'll then email you a 6-digit code.</p>
+      <div id="signin-status" class="status-region"></div>
+      <form id="signin-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" name="email" type="email" autocomplete="username" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div id="password-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="signin-submit" type="submit">Sign in</button>
+          <a class="btn btn-secondary btn-block only-narrow" href="/reset">Forgot password?</a>
+        </div>
+      </form>
+      <p class="auth-links">New here? <a href="/request">Request access</a></p>
+      <p class="auth-privacy">The beneficiary, amount and date you type never leave your device.</p>
+    </section>
+
+    <!-- Step 2: the emailed code -->
+    <section class="card auth-card" id="step-code" aria-labelledby="code-title" hidden>
+      <span class="step-pill">Step 2 of 2</span>
+      <h1 id="code-title" tabindex="-1">Check your email</h1>
+      <div class="status status--info" role="status" id="code-sent">
+        <span class="status__icon" aria-hidden="true">ℹ</span>
+        <span class="status__text">We emailed a 6-digit code to <strong id="code-email"></strong>.
+          It can take a minute; check Spam too.</span>
+      </div>
+      <div data-role="status" class="status-region"></div>
+      <form data-role="form" method="post" novalidate>
+        <div data-role="otp"></div>
+        <p class="timer" data-role="timer"></p>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" data-role="verify" type="submit">Verify and sign in</button>
+          <button class="btn btn-primary btn-block" data-role="newcode" type="button" hidden>Send a new code</button>
+        </div>
+      </form>
+      <div class="auth-secondary">
+        <button class="btn btn-secondary btn-sm" data-role="resend" type="button" disabled>Resend code</button>
+        <button class="btn-link" data-role="restart" type="button">Back to sign in</button>
+      </div>
+    </section>
+
+  </main>
+  <footer class="auth-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+</body>
+</html>

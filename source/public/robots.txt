@@ -1,0 +1,4 @@
+# fillmycheque - robots rules
+# Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+User-agent: *
+Disallow: /

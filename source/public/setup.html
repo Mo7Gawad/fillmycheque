@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!--
+  fillmycheque - set up your password (first sign-in after approval)
+  Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Set up your password · fillmycheque</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script type="module" src="/js/pages/setup.js"></script>
+</head>
+<body class="auth">
+  <main class="auth-main">
+
+    <!-- Step 1: email -->
+    <section class="card auth-card" id="step-email" aria-labelledby="email-title">
+      <span class="step-pill">Step 1 of 3</span>
+      <h1 id="email-title" tabindex="-1">Set up your password</h1>
+      <p class="auth-lead">Your access was approved. Enter your email to get a code.</p>
+      <div id="email-status" class="status-region"></div>
+      <form id="email-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" name="email" type="email" autocomplete="username" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="email-submit" type="submit">Send code</button>
+        </div>
+      </form>
+      <p class="auth-links"><a href="/">Back to sign in</a></p>
+    </section>
+
+    <!-- Step 2: the emailed code -->
+    <section class="card auth-card" id="step-code" aria-labelledby="code-title" hidden>
+      <span class="step-pill">Step 2 of 3</span>
+      <h1 id="code-title" tabindex="-1">Enter the code</h1>
+      <div class="status status--info" role="status" id="code-sent">
+        <span class="status__icon" aria-hidden="true">ℹ</span>
+        <span class="status__text">If <strong data-role="sent-to">this email</strong> is approved and has no password yet, we sent a 6-digit code.</span>
+      </div>
+      <div data-role="status" class="status-region"></div>
+      <form data-role="form" method="post" novalidate>
+        <div data-role="otp"></div>
+        <p class="timer" data-role="timer"></p>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" data-role="verify" type="submit">Verify</button>
+          <button class="btn btn-primary btn-block" data-role="newcode" type="button" hidden>Send a new code</button>
+        </div>
+      </form>
+      <div class="auth-secondary">
+        <button class="btn btn-secondary btn-sm" data-role="resend" type="button" disabled>Resend code</button>
+        <button class="btn-link" data-role="restart" type="button">Use a different email</button>
+      </div>
+      <p class="auth-links">Already set a password? <a href="/reset">Forgot password</a></p>
+    </section>
+
+    <!-- Step 3: choose a password -->
+    <section class="card auth-card" id="step-password" aria-labelledby="password-title" hidden>
+      <span class="step-pill">Step 3 of 3</span>
+      <h1 id="password-title" tabindex="-1">Choose a password</h1>
+      <p class="auth-lead">Long passphrases and spaces are welcome (up to 128 characters).</p>
+      <div id="password-status" class="status-region"></div>
+      <form id="password-form" method="post" novalidate>
+        <input type="email" id="password-username" name="username" autocomplete="username" hidden>
+        <div id="new-password-slot"></div>
+        <div id="confirm-password-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="password-submit" type="submit">Save and sign in</button>
+        </div>
+      </form>
+    </section>
+
+  </main>
+  <footer class="auth-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+</body>
+</html>

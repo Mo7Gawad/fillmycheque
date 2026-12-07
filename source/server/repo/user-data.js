@@ -1,0 +1,49 @@
+/*
+ * fillmycheque - removal of everything stored for one user
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+import * as activity from './activity.js';
+import * as directory from './directory.js';
+import * as emailIndex from './email-index.js';
+import { otpPath } from './otp.js';
+import { deleteAllForUser } from './templates.js';
+import { deleteUser, getUser, updateUser } from './users.js';
+
+/**
+ * Deletes all data of a user (SPEC S20): templates, kept versions, photos,
+ * activity, email codes, the user record, the email index entry and the
+ * directory entry.
+ *
+ * First every session is ended with a conditional write (new session
+ * version, empty list), so no new request of the account gets past the
+ * session check. Content goes next and the account last, so a failure
+ * part-way leaves an account that can sign in again and retry. A second
+ * pass over the content after the record is gone removes anything a request
+ * that was already running managed to write; the daily job sweeps whatever
+ * is still left without an account. Audit events are the admin's record and
+ * are kept.
+ * @param {{ secureStore: object, config: object, log: object }} ctx
+ * @param {{ id: string, email: string }} user
+ * @returns {Promise<void>}
+ */
+export async function deleteUserData(ctx, user) {
+  await updateUser(ctx, user.id, (u) => ({ ...u, sessionVersion: u.sessionVersion + 1, sessions: [] }));
+  await deleteAllForUser(ctx, user.id);
+  await activity.remove(ctx, user.id);
+  await ctx.secureStore.delete(otpPath(user.id));
+  // Read again just before the record goes: the email may have been changed
+  // by the admin since this request started.
+  const fresh = await getUser(ctx, user.id);
+  const emails = new Set([user.email]);
+  if (fresh && fresh.user.email) emails.add(fresh.user.email);
+  await deleteUser(ctx, user.id);
+  // Each release only removes an entry that still points to this account.
+  for (const email of emails) {
+    if (email) await emailIndex.release(ctx, email, user.id);
+  }
+  await directory.removeEntry(ctx, user.id);
+  // Second pass: writes of requests that were already running.
+  await deleteAllForUser(ctx, user.id);
+  await activity.remove(ctx, user.id);
+}

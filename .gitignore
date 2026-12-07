@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------
+# fillmycheque - repository ignore rules
+# Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+#
+# Allow-list approach: everything at the top level is ignored by
+# default and only the application source and repository docs are
+# published. This keeps personal files (original cheque scans,
+# local drafts, PDFs) out of the repository by design.
+# ---------------------------------------------------------------
+/*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/source/
+
+# Secrets and local environment files: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.*
+credentials.*
+# Runtime configuration, clean-up manifests and token caches (may hold real values)
+config.json
+config.yaml
+config.yml
+rollback_*.json
+.token_cache.json
+*.token_cache.json
+
+# Dependencies and build output
+node_modules/
+.vercel/
+dist/
+coverage/
+
+# Local development data (dev server storage, test output)
+source/.data/
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

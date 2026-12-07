@@ -1,0 +1,1403 @@
+# fillmycheque - Technical Specification
+
+Version 1.0 - 7 December 2026
+
+This document is the technical specification for **fillmycheque**, the online
+successor of the offline single-file Cheque Printer (referred to here as "V1").
+It turns the agreed product design (architecture, security decisions and page
+designs) into concrete files, data shapes, routes and rules. Where this
+document and the design differ, this document wins for implementation detail;
+where it is silent, follow the design.
+
+Revision 1.1 (documentation module): the folder layout in section 2 now
+lists the helper modules added during the build (`deps.js`, `validate.js`,
+`user-limit.js`, `code-quota.js`, `user-data.js`, `timing.js`,
+`user-account.js`, `admin-factors.js`, `dev-seed.js`, `check.js`), and the
+note under 14.1 now describes the photo picker as built (no `capture`
+attribute, see 12.3). Deployment steps and the security overview are in
+[DEPLOYMENT.md](DEPLOYMENT.md) and [SECURITY.md](SECURITY.md).
+
+Contents
+
+1. Scope and principles
+2. Architecture and folder layout
+3. Platform limits and budgets
+4. Configuration (environment variables)
+5. Cryptography
+6. Storage and data model
+7. Sessions, cookies and request guards
+8. Rate limits, lockouts and quotas
+9. API reference
+10. Email relay protocol (Google Apps Script)
+11. Daily cron job
+12. Front end: pages, modules and client storage
+13. Printing and calibration (parity with V1)
+14. Security controls checklist
+15. Logging and privacy
+16. Local development and tests
+
+---
+
+## 1. Scope and principles
+
+fillmycheque prints the date, beneficiary, amount in words and amount in
+figures onto a user's own pre-printed bank cheque, using a per-user
+calibration template. It currently supports the Emirates NBD cheque layout
+(AED), exactly as V1.
+
+Principles that drive every decision below:
+
+* **Cheque content never leaves the device.** Date, beneficiary, amount and
+  the amount in words are never sent to the server, not even with a template.
+* **The server decides everything that matters.** The browser is never
+  trusted for authentication, authorisation or ownership checks.
+* **Zero running cost.** Vercel Hobby, Vercel Blob (private store), and a
+  Google Apps Script mail relay on the owner's Gmail. One runtime dependency:
+  `@vercel/blob`.
+* **Printing is identical to V1.** Same constants, same text fitting, same
+  print CSS.
+* **Small and boring.** Plain HTML, CSS and vanilla ES modules. No framework,
+  no build step, no CDN, no external fonts or scripts.
+
+Roles:
+
+| Role | How they sign in | Where |
+| --- | --- | --- |
+| User | email + password, then a 6-digit code sent by email, at every sign-in | `/` |
+| Super admin (one account) | email + password, then a 6-digit Microsoft Authenticator (TOTP) code or a recovery code; never an email code | `/admin` |
+
+The admin email is fixed by the `ADMIN_EMAIL` environment variable and is
+never stored as a role flag in data. The admin is not a user: the admin email
+is treated as unknown on every user route.
+
+---
+
+## 2. Architecture and folder layout
+
+```
+Browser (static pages + ES modules)
+   |  HTTPS, same origin, JSON, HttpOnly cookies
+   v
+Vercel: static files from source/public
+        one Node.js function: source/api/router.js  (all /api/* routes)
+   |                       |
+   v                       v
+Vercel Blob (private)    Google Apps Script web app -> Gmail
+encrypted JSON files     HMAC-signed "send this template" requests
+```
+
+Vercel project settings: Root Directory `source`, Framework preset "Other",
+no build command, output directory `public`, Node.js 20.x or newer.
+
+```
+source/
+  package.json            "type": "module"; only dependency @vercel/blob (exact)
+  package-lock.json
+  vercel.json             headers, rewrites, clean URLs, cron, function config
+  .env.example            placeholders only
+  api/
+    router.js             the ONLY serverless function; delegates to server/app.js
+  server/
+    app.js                createApp(deps) -> (req, res) handler; route table
+    config.js             reads and validates env; dev fallbacks
+    deps.js               production wiring (Blob store, relay client, clock, logger)
+    validate.js           shared input validation (names, emails, CONTROL_RE)
+    log.js                safe structured logger (allow-listed fields)
+    clock.js              injectable now() for tests
+    http/                 body.js, respond.js, cookies.js, guards.js, router-core.js, ip-limit.js,
+                          user-limit.js
+    crypto/               keys.js, envelope.js, seal.js, password.js, codes.js,
+                          totp.js, base32.js, ids.js, mac.js
+    storage/              store.js (interface + errors), blob-store.js,
+                          memory-store.js, file-store.js, secure-store.js, usage.js
+    repo/                 users.js, email-index.js, directory.js, otp.js,
+                          templates.js, photos.js, audit.js, activity.js,
+                          admin-account.js, meta.js, code-quota.js, user-data.js
+    auth/                 sessions.js, user-guard.js, admin-guard.js,
+                          lockout.js, otp-limits.js, device.js, flows.js,
+                          timing.js, user-account.js, admin-factors.js
+    mail/                 relay-client.js, console-relay.js, templates.js
+    routes/               auth.js, me.js, templates.js, admin-auth.js,
+                          admin-profile.js, admin-users.js, admin-support.js,
+                          admin-audit.js, cron.js, health.js
+  public/
+    index.html            user sign-in (step 1 + step 2)
+    request.html          request access
+    setup.html            set up password (after approval or invite)
+    reset.html            forgot password
+    app.html              main app (#templates, #profile views)
+    admin.html            admin sign-in and console (#users, #support, #audit, #profile)
+    admin-setup.html      one-time admin setup (served at /admin/setup)
+    404.html
+    robots.txt            Disallow: /
+    css/                  base.css, auth.css, app.css, print.css, admin.css
+    js/lib/               api.js, dom.js, otp-input.js, password-field.js,
+                          status.js, format.js, dialog.js, router-hash.js
+    js/shared/            password-policy.js, common-passwords.js, limits.js
+                          (imported by both browser and server)
+    js/pages/             signin.js, request.js, setup.js, reset.js,
+                          admin-setup.js
+    js/app/               main.js, cheque.js (V1 port), words.js, positions.js,
+                          templates.js, photos.js, photo-db.js, profile.js,
+                          banners.js, offline.js
+    js/admin/             main.js, signin.js, users.js, support.js, audit.js,
+                          profile.js, stepup.js, meters.js
+    vendor/               qrcode.js (MIT, licence header kept; upstream SHA-256 recorded in the header and checked by a test)
+    assets/               cheque-enbd.jpg (sanitised standard cheque image), icons
+  apps-script/
+    Code.gs               mail relay (paste into Google Apps Script)
+    appsscript.json
+  scripts/
+    dev-server.js         local server (no Vercel CLI)
+    dev-seed.js           creates or approves local test accounts (file store only)
+    check.js              syntax check of every JavaScript file (npm run check)
+  test/                   node:test suites + helpers/
+  docs/                   SPEC.md, PLAN.md, DEPLOYMENT.md, SECURITY.md
+```
+
+`server/` and `public/js/shared/` are bundled into the function by Vercel's
+file tracing because `api/router.js` imports them. Only files under `api/`
+become functions, so the deployment has exactly **one** function (Hobby
+allows 12).
+
+Routing: `vercel.json` rewrites `/api/:path*` to `/api/router?__route=:path*`.
+`router.js` takes the route from `__route` when present, otherwise from the
+request path (dev server and tests call the handler with the real path). The
+`__route` parameter is stripped before handlers see the query. The function
+is also reachable directly at `/api/router?__route=...`; the function cannot
+tell that form from the rewrite, so the Firewall rule (DEPLOYMENT.md section 7)
+matches every `POST` under `/api/` rather than named auth paths.
+
+Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrite
+`/admin/setup -> /admin-setup.html`. Pages are therefore `/`, `/request`,
+`/setup`, `/reset`, `/app`, `/admin`, `/admin/setup`.
+
+---
+
+## 3. Platform limits and budgets
+
+| Limit | Value | How the app respects it |
+| --- | --- | --- |
+| Serverless functions per deployment | 12 | one function (`api/router.js`) |
+| Request body | 4.5 MB | JSON bodies capped at 64 KB; photo upload capped at 600 KB |
+| Function duration | default | `maxDuration: 10` s; mail relay timeout 8 s |
+| Cron jobs | daily only | one job, `0 5 * * *` (about 09:00 Gulf time) |
+| Blob storage | 1 GB | photos max 400 KB, max 20 templates per user, max `MAX_USERS` users |
+| Blob writes (advanced ops) | about 2,000 / month | writes only when state changes; unknown emails cause no write; counters written only on failures |
+| Blob reads | about 10,000 / month | one read per authenticated request for the session check; template list served from one index file |
+| Gmail (consumer) | about 100 emails / day | code sent only after a correct password; per-account limits; relay keeps a reserve of 10 for security notices and the admin digest |
+
+When Blob reports the store is suspended or over quota
+(`BlobStoreSuspendedError`, or 403/429 from the store), write routes answer
+`503 {"error":"service_paused"}` and the UI shows "Saving is paused until next
+month (free limit reached). Printing still works."
+
+---
+
+## 4. Configuration (environment variables)
+
+All secrets are set in Vercel **for the Production environment only**. Preview
+deployments therefore have no secrets and fail closed. Nothing secret is ever
+committed. `source/.env.example` lists every variable with placeholder values.
+
+| Variable | Required | Purpose / format |
+| --- | --- | --- |
+| `APP_ORIGIN` | yes | Exact public origin, e.g. `https://fillmycheque.vercel.app`. Used for the Origin check. |
+| `ADMIN_EMAIL` | yes | The super admin's email (lower-case compare). |
+| `ADMIN_SETUP_TOKEN` | first setup only | Random string, at least 32 characters. Delete after setup. |
+| `DATA_KEY` | yes | 32 random bytes, base64. Master key that wraps per-object data keys (AES-256-GCM). |
+| `DATA_KEY_ID` | yes | Short id of `DATA_KEY`, e.g. `k1`, `[a-z0-9]{1,8}`. |
+| `DATA_KEY_PREVIOUS` | no | `<id>:<base64 key>` of the previous master key, decrypt-only, for rotation. |
+| `SESSION_KEY` | yes | 32 bytes base64. Seals cookies (AES-256-GCM). |
+| `OTP_KEY` | yes | 32 bytes base64. HMAC key for email codes and recovery codes. |
+| `INDEX_KEY` | yes | 32 bytes base64. HMAC key for the email index file names. |
+| `PASSWORD_PEPPER` | yes | 32 bytes base64. HMAC pepper applied before scrypt. |
+| `BLOB_READ_WRITE_TOKEN` | yes | Added automatically when the Blob store is connected to the project. |
+| `MAIL_RELAY_URL` | yes | Apps Script web app `/exec` URL. |
+| `MAIL_RELAY_SECRET` | yes | 32 bytes base64. Shared HMAC secret with the Apps Script (Script Properties). Must be 32 to 512 printable ASCII characters without spaces (both sides check this). |
+| `CRON_SECRET` | yes | Random string. Vercel sends it as `Authorization: Bearer <CRON_SECRET>` to the cron route. |
+| `MAX_USERS` | no | Default `50` (active + pending + blocked). |
+| `GMAIL_DAILY_LIMIT` | no | Default `100`, used only for the usage meter. |
+
+The five cryptographic keys (`DATA_KEY`, `SESSION_KEY`, `OTP_KEY`,
+`INDEX_KEY`, `PASSWORD_PEPPER`) must be different values. `config.js`
+rejects keys that do not decode to exactly 32 bytes, and rejects duplicates.
+`MAIL_RELAY_SECRET` and `CRON_SECRET` are also kept outside the function
+(Apps Script properties, the cron request header), so each must differ from
+the five keys and from each other, compared as text and as decoded bytes:
+a value that decodes to 32 bytes as base64 (with or without padding),
+base64url or hex must not give the bytes of a key or of the other secret;
+a clash is reported by variable name.
+
+Production detection: `process.env.VERCEL === '1'`. On Vercel, any missing or
+invalid required variable makes every API route answer
+`503 {"error":"not_configured"}` and logs only the variable name. Keys are
+never created on Vercel. A Vercel deployment whose `VERCEL_ENV` (set by the
+platform) is not `production` also fails closed (`VERCEL_ENV` is reported),
+so a preview can never run with the production keys against the production
+store; `ALLOW_NON_PRODUCTION=1`, set for the Preview environment only,
+allows a preview that has its own keys and store.
+
+Development (`npm run dev`, tests): missing keys are created at start with
+`crypto.randomBytes(32)` (see section 16). `ADMIN_EMAIL` defaults to
+`admin@example.test`, `APP_ORIGIN` to `http://localhost:3000`, and a random
+`ADMIN_SETUP_TOKEN` is created and printed once to the console.
+
+Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+
+---
+
+## 5. Cryptography
+
+Only `node:crypto` is used. All random values come from `crypto.randomBytes`
+or `crypto.randomInt`. All secret comparisons use `crypto.timingSafeEqual` on
+equal-length buffers (compare HMACs, never raw strings).
+
+### 5.1 Identifiers
+
+* Ids (user, template, session, flow, audit suffix): 16 random bytes,
+  base64url, 22 characters. Validated with `^[A-Za-z0-9_-]{22}$`.
+* Email index key: `hex(HMAC-SHA256(INDEX_KEY, "email:" + normalisedEmail))`.
+  `normalisedEmail` = trimmed, NFC, lower-case.
+
+### 5.2 Encrypted storage envelope (`server/crypto/envelope.js`)
+
+Every stored object is JSON, serialised, then encrypted:
+
+1. Generate a random 32-byte data key (DEK) and 12-byte IV.
+2. `ct = AES-256-GCM(DEK, iv, plaintext, aad)`.
+3. Wrap the DEK: `wk = AES-256-GCM(DATA_KEY, wiv, DEK, aad)`.
+4. Store this JSON text (content type `application/json`):
+
+```json
+{ "v": 1, "kid": "k1", "wiv": "<b64>", "wk": "<b64>", "wtag": "<b64>",
+  "iv": "<b64>", "ct": "<b64>", "tag": "<b64>" }
+```
+
+`aad = "fillmycheque|v1|" + pathname`. Because the path contains the owner's
+user id (e.g. `templates/<userId>/<tplId>.enc`), a file copied to another
+user's path fails to decrypt. Decryption picks the key by `kid`
+(`DATA_KEY_ID` or the id in `DATA_KEY_PREVIOUS`). Any failure (bad tag,
+unknown kid, bad JSON) throws `IntegrityError`; routes treat it as a server
+error and log `integrity_failure` with the pathname (pathnames contain only
+random ids).
+
+Exports: `seal(pathname, obj) -> string`, `open(pathname, text) -> obj`;
+`envelopeKeyId(text)` reads the `kid` without decrypting.
+
+Rotation: while `DATA_KEY_PREVIOUS` is set, the daily job re-seals objects
+still sealed under another key id (section 11, step 8), so the previous key
+can be removed once it reports `remaining: 0`.
+
+Freshness: the AAD binds an object to its path, not to a version. Someone
+with write access to the store could put back an older ciphertext of the
+same path (for example an older user record with a lower
+`sessionVersion`). This rollback is an accepted risk (SECURITY.md A12):
+any version counter kept in the same store could be rolled back with it.
+
+### 5.3 Cookie tokens (`server/crypto/seal.js`)
+
+Cookie values are sealed, not just signed, so they reveal nothing:
+`base64url(iv(12) || ciphertext || tag(16))` with AES-256-GCM under
+`SESSION_KEY` and `aad = "fillmycheque|cookie|" + cookieName`. Payload is
+compact JSON with an `exp` (ms epoch) checked on open. Exports:
+`sealToken(name, payload)`, `openToken(name, value, now) -> payload | null`.
+
+### 5.4 Passwords (`server/crypto/password.js`)
+
+* Input normalised with NFC. Length 10 to 128 characters (code points).
+* `pre = HMAC-SHA256(PASSWORD_PEPPER, password)`.
+* `hash = scrypt(pre, salt16, 32, { N: 32768, r: 8, p: 1, maxmem: 64 MiB })`.
+* Stored string: `scrypt$v1$32768$8$1$<b64 salt>$<b64 hash>`.
+* `verifyPassword(plain, stored)` recomputes with the stored parameters and
+  compares with `timingSafeEqual`.
+* `dummyVerify(plain)` runs the same scrypt against a fixed dummy hash so that
+  unknown emails take similar time.
+* Tests may lower N through `config.scryptN` (never below 16384 when
+  `VERCEL === '1'`).
+* Policy (`public/js/shared/password-policy.js`, shared with the browser):
+  `checkPassword(password, email) -> { ok, rules: { length, notCommon, noEmailName }, strength: 0..4, label }`.
+  `notCommon`: the lower-cased password, and the same with trailing digits and
+  symbols removed, are not in `common-passwords.js` (at least 500 entries).
+  `noEmailName`: if the email local part (letters only, lower-case) is 3 or
+  more characters, the lower-cased password must not contain it. Strength
+  labels: Weak, Fair, Good, Strong (length and character variety; text label,
+  never colour alone). The server always re-checks.
+
+### 5.5 Email codes (`server/crypto/codes.js`)
+
+* Code: `String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')`.
+* Stored only as `hex(HMAC-SHA256(OTP_KEY, "otp|" + userId + "|" + purpose + "|" + flowId + "|" + code))`.
+* Purposes: `signin`, `setup`, `reset`, `pwchange`.
+* Valid 5 minutes, 5 wrong tries per code, single use, a new code replaces
+  the previous one.
+
+### 5.6 Recovery codes
+
+* 10 codes, format `XXXX-XXXX` from the alphabet
+  `ABCDEFGHJKMNPQRSTVWXYZ23456789` (no 0/O/1/I/L/U), about 39 bits each.
+* Input normalised: upper-case, remove spaces and dashes, then re-insert the
+  dash.
+* Stored as `hex(HMAC-SHA256(OTP_KEY, "recovery|" + code))` with `usedAt`.
+* Shown to the admin exactly once. Generating new codes replaces all old ones.
+
+### 5.7 TOTP (`server/crypto/totp.js`, `server/crypto/base32.js`)
+
+* RFC 6238: HMAC-SHA1, 6 digits, 30-second period, T0 = 0.
+* Secret: 20 random bytes; base32 (RFC 4648 alphabet, no padding) for the
+  QR and the manual key (shown in groups of 4).
+* `otpauth://totp/fillmycheque:admin?secret=<B32>&issuer=fillmycheque&algorithm=SHA1&digits=6&period=30`
+* Verification accepts steps `now-1`, `now`, `now+1`; each candidate is
+  compared with `timingSafeEqual`; the matched step must be greater than
+  `lastUsedStep`, which is then saved with a conditional write (ETag). A
+  conflict on that write means the code was used concurrently and the request
+  fails.
+* Must pass the RFC 6238 SHA-1 test vectors (8-digit vectors truncated
+  appropriately in tests, plus 6-digit known values).
+
+---
+
+## 6. Storage and data model
+
+### 6.1 Store interface (`server/storage/store.js`)
+
+```js
+/** @typedef {{ text: string, etag: string } | null} ReadResult */
+interface Store {
+  read(pathname): Promise<ReadResult>          // always fresh (no cache)
+  write(pathname, text, { ifMatch?, createOnly? }): Promise<{ etag }>
+  delete(pathname, { ifMatch? }): Promise<void>  // missing is not an error
+  list(prefix, { cursor?, limit? }): Promise<{ items: [{ pathname, size, uploadedAt }], cursor?, hasMore }>
+}
+```
+
+Errors: `PreconditionFailedError` (ETag mismatch or `createOnly` on an
+existing path), `ServicePausedError` (store suspended or over quota),
+`StoreUnavailableError` (anything else, after one retry for transient errors).
+
+Implementations:
+
+* `blob-store.js` uses `@vercel/blob` (pinned exact version, 2.9.0 at the
+  time of writing): `put(path, text, { access: 'private', addRandomSuffix: false, allowOverwrite: !createOnly, ifMatch, contentType: 'application/json', cacheControlMaxAge: 60 })`,
+  `get(path, { access: 'private', useCache: false })` (read the stream to
+  text, return `blob.etag`), `del(path, { ifMatch })`, `list({ prefix, cursor, limit })`.
+  Map `BlobPreconditionFailedError` and the "already exists" error to
+  `PreconditionFailedError`, `BlobStoreSuspendedError` to `ServicePausedError`.
+* `memory-store.js`: a `Map` with incrementing ETags (for tests).
+* `file-store.js`: files under `source/.data/blob/` (git-ignored), ETag =
+  sha256 of content, atomic write via temp file + rename, path traversal
+  rejected (pathname must match `^[a-z]+(/[A-Za-z0-9_.-]+)+$`).
+* `secure-store.js`: wraps any store and adds the envelope:
+  `getJson(path) -> { value, etag } | null`, `putJson(path, value, opts)`,
+  `updateJson(path, mutateFn, { retries: 3 })` (read fresh, mutate, write with
+  `ifMatch`; on `PreconditionFailedError` re-read and retry; `mutateFn` may
+  return `undefined` to skip the write).
+* `usage.js`: counts storage operations per process and flushes approximate
+  monthly totals into `meta/usage-<yyyy-mm>.enc`: writes (put, delete and
+  list, the operations billed as advanced) at most once every 15 minutes
+  after a request that wrote something; reads at most every 6 hours on their
+  own. Writes made by a signed-in account's request are also counted per
+  account (`accounts`, at most 500 entries), which carries the per-account
+  monthly allowance (8.3.1) across instances and cold starts. Shown as
+  "approx." in the admin meters; failures are ignored.
+
+### 6.2 Object paths
+
+All files end in `.enc` and contain the envelope from 5.2. No path ever
+contains an email, a name or a template name.
+
+| Path | Content | Written when |
+| --- | --- | --- |
+| `users/<userId>.enc` | user record | request access, approval, sign-in, lockout changes, profile changes |
+| `emails/<emailMac>.enc` | `{ "userId": "..." }` | user created (create-only), email changed, user deleted |
+| `meta/directory.enc` | admin user list cache | user created / status / name / email / perms change, first sign-in of the day, template count change |
+| `otp/<userId>.enc` | one code slot per purpose + send logs | code sent, wrong code, code used |
+| `templates/<userId>/index.enc` | template list | template create, rename, delete, admin save, revert, ack |
+| `templates/<userId>/<tplId>.enc` | template | template save |
+| `templates/<userId>/<tplId>.prev.enc` | previous version after an admin overwrite | admin overwrite; deleted on revert or after 30 days |
+| `photos/<userId>/<tplId>.enc` | opt-in photo | photo upload / replace |
+| `activity/<userId>.enc` | admin actions on this user (last 100) | each admin action on the user |
+| `audit/<inv>_<act>_<subject>_<rand>.enc` | one audit event | each admin action, admin sign-in, lock events |
+| `admin/account.enc` | admin record | setup, sign-in, TOTP use, profile changes |
+| `meta/usage-<yyyy-mm>.enc` | `{ "writes": n, "reads": n, "accounts": { "u:<userId>": n, "admin": n }, "updatedAt": iso }` | see 6.1 |
+| `meta/unauth-codes.enc` | `{ "day": "yyyy-mm-dd", "count": n }` shared daily count of setup and reset codes | setup or reset code sent |
+| `meta/cron.enc` | `{ "lastRunAt", "lastDigestAt" }` | daily cron |
+
+Audit file name parts: `<inv>` = `String(9999999999999 - Date.now()).padStart(13, '0')`
+so the newest sorts first in `list`; `<act>` = the short action code from
+6.3.9; `<subject>` = target user id or `-`; `<rand>` = 6 random base64url
+characters. This lets the audit page filter by action and user using `list`
+alone and read only the page being shown.
+
+### 6.3 Record shapes
+
+All times are ISO 8601 UTC strings unless stated. Unknown fields are ignored
+on read and dropped on write.
+
+#### 6.3.1 User (`users/<userId>.enc`)
+
+```json
+{
+  "v": 1,
+  "id": "u22chars...",
+  "email": "layla@example.net",
+  "name": "Layla Noor",
+  "status": "pending | active | blocked",
+  "requestNote": "Ahmed's colleague",
+  "createdAt": "...", "approvedAt": null, "invited": false,
+  "passwordHash": null,
+  "passwordChangedAt": null,
+  "sessionVersion": 1,
+  "sessions": [ { "sid": "...", "at": "...", "device": "Windows · Edge" } ],
+  "perms": { "editPositions": true, "photo": false },
+  "lock": { "fails": 0, "windowStart": null, "pausedUntil": null,
+            "dayFails": 0, "dayStart": null, "lockedUntil": null, "warnedAt": null },
+  "lastSigninAt": null,
+  "activitySeenAt": null
+}
+```
+
+`sessions`: newest first, at most 10; adding an 11th drops the oldest (that
+device is signed out). The profile shows the newest 5 as "Recent sign-ins".
+
+#### 6.3.2 Directory (`meta/directory.enc`)
+
+```json
+{ "v": 1, "users": [ { "id": "...", "email": "...", "name": "...", "status": "pending",
+  "note": "...", "createdAt": "...", "lastSigninAt": null, "templates": 0,
+  "perms": { "editPositions": true, "photo": false } } ] }
+```
+
+A cache of the user records for the admin list and the pending cap. The user
+file is the source of truth; the daily cron rebuilds the directory from
+`list('users/')` when it finds a difference.
+
+#### 6.3.3 OTP (`otp/<userId>.enc`)
+
+```json
+{ "v": 2,
+  "current": {
+    "signin":   { "mac": "hex", "purpose": "signin", "flowId": "...", "issuedAt": "...",
+                  "expiresAt": "...", "attempts": 0, "pendingHash": null },
+    "setup": null, "reset": null, "pwchange": null },
+  "sends": [ "iso", "iso" ],
+  "sendsUnauth": [ "iso" ] }
+```
+
+Each purpose has its own slot, so a setup or reset code (which anyone who
+knows the email can ask for) never replaces an outstanding sign-in code. A
+slot is `null` when no code of that purpose is outstanding (used, cancelled
+or expired). `sends` keeps send times of sign-in and password-change codes
+from the last 24 hours; `sendsUnauth` does the same for setup and reset codes
+(limits in 8.2). Version 1 records (a single `current` code) are read as
+version 2 with that code in the slot of its purpose.
+`pendingHash` holds the new password hash during a password change (purpose
+`pwchange`); it is encrypted with the rest of the file.
+
+#### 6.3.4 Template index (`templates/<userId>/index.enc`)
+
+```json
+{ "v": 1, "items": [ {
+  "id": "...", "name": "Home – Epson V2", "createdAt": "...", "updatedAt": "...",
+  "updatedBy": "user | admin", "rev": 3,
+  "origin": { "kind": "added | edited", "at": "...", "note": "Amount moved 2 mm left",
+              "changed": ["figures"], "ack": false } ,
+  "prevUntil": null, "photoOnline": false } ] }
+```
+
+`origin` is `null` for templates the user made and last saved. It is set only
+by the server during an admin support save. A user save of an admin-tagged
+template keeps `origin` (with `ack: true`) until the user saves a change, at
+which point `origin` becomes `null`. `prevUntil` is set when an admin overwrite
+kept the old version.
+
+#### 6.3.5 Template (`templates/<userId>/<tplId>.enc`)
+
+```json
+{ "v": 1, "id": "...", "name": "Home – Epson",
+  "fields": {
+    "date":    { "x": 120.0, "y": 26.1, "pt": null },
+    "payee":   { "x": 18.5,  "y": 35.6, "pt": null },
+    "words1":  { "x": 14.5,  "y": 45.6, "pt": null },
+    "words2":  { "x": 3.5,   "y": 55.6, "pt": null },
+    "figures": { "x": 136.5, "y": 54.4, "pt": null } },
+  "nudge": { "x": 0, "y": 0 },
+  "rev": 3, "createdAt": "...", "updatedAt": "...", "updatedBy": "user | admin",
+  "origin": null, "photoOnline": false }
+```
+
+Field values are in the same coordinate system as V1's `FIELDS` (mm from the
+scan's top-left; the UI shows them plus `SCAN_DX/SCAN_DY`). Field widths are
+the V1 constants and are not stored. Validation:
+
+* exactly the five keys above; `x` in [-20, 215], `y` in [-20, 115], rounded
+  to 0.01;
+* `pt` is `null` or a number in [6, 16] rounded to 0.25; `words2.pt` is
+  always stored as `null` (it follows line 1, as in V1);
+* `nudge.x`, `nudge.y` in [-20, 20], rounded to 0.01;
+* `name`: trimmed, internal whitespace collapsed, 1 to 60 characters, no
+  control, zero-width or bidi characters (`CONTROL_RE`), unique per user (case-insensitive).
+
+#### 6.3.6 Previous version (`templates/<userId>/<tplId>.prev.enc`)
+
+`{ "v": 1, "template": { ...template as it was... }, "indexItem": { ... }, "keptUntil": "..." }`
+(keptUntil = overwrite time + 30 days).
+
+#### 6.3.7 Photo (`photos/<userId>/<tplId>.enc`)
+
+`{ "v": 1, "mime": "image/jpeg", "data": "<base64>", "bytes": 312345, "updatedAt": "...", "updatedBy": "user | admin" }`.
+JPEG only (starts `FF D8 FF`, ends `FF D9`), decoded size at most 409,600
+bytes. The browser always re-encodes through a canvas before upload, which
+strips EXIF/GPS data.
+
+#### 6.3.8 Activity (`activity/<userId>.enc`)
+
+`{ "v": 1, "items": [ { "at", "action", "templateId", "templateName", "note", "detail", "revertable" } ] }`
+newest first, capped at 100. Users read this; it never contains codes,
+cookies or cheque text.
+
+#### 6.3.9 Audit event (`audit/...enc`)
+
+```json
+{ "v": 1, "at": "...", "actor": "admin | user | system", "action": "support.saved_new",
+  "userId": "... or null", "userEmail": "... or null", "templateId": null,
+  "templateName": null, "detail": "Amount X 136.5 → 134.5", "note": null }
+```
+
+Action codes (`<act>` in the file name in brackets):
+
+| Action | Code | Action | Code |
+| --- | --- | --- | --- |
+| admin.setup | `as` | user.approved | `ua` |
+| admin.signin | `an` | user.rejected | `ur` |
+| admin.locked | `al` | user.invited | `ui` |
+| admin.recovery_used | `ru` | user.blocked | `ub` |
+| admin.recovery_regenerated | `rg` | user.unblocked | `uu` |
+| admin.password_changed | `ap` | user.removed | `ux` |
+| admin.totp_replaced | `at` | user.email_changed | `ue` |
+| admin.logout_all | `ao` | user.deleted_self | `ud` |
+| support.started | `ss` | user.reverted_admin_change | `uv` |
+| support.ended | `se` | support.viewed_template | `sv` |
+| support.saved_new | `sn` | support.viewed_photo | `sp` |
+| support.overwrote | `so` | support.replaced_photo | `sr` |
+| system.purge | `yp` | system.digest | `yd` |
+
+#### 6.3.10 Admin account (`admin/account.enc`)
+
+```json
+{ "v": 1, "email": "admin@example.com", "name": "Site owner",
+  "passwordHash": "scrypt$...", "passwordChangedAt": "...",
+  "totp": { "status": "pending | active", "secret": "<base32>", "since": "...",
+            "lastUsedStep": 0 },
+  "totpPending": null,
+  "recovery": [ { "mac": "hex", "usedAt": null } ],
+  "sessionVersion": 1,
+  "sessions": [ { "sid": "...", "at": "...", "device": "Windows · Edge",
+                  "sup": { "uid": "...", "id": "...", "notified": false } } ],
+  "lock": { "fails": 0, "windowStart": null, "pausedUntil": null,
+            "dayFails": 0, "dayStart": null, "lockedUntil": null },
+  "createdAt": "..." }
+```
+
+`sup` is the open support session of that admin session (null when none).
+It is the server's record: the cookie's `sup` must match it (same `uid` and
+`id`), so ending support, starting it for another user, blocking or
+removing the user ends it for every copy of the cookie.
+
+`totpPending` holds `{ "secret", "createdAt" }` while the authenticator is being
+replaced; it becomes `totp` only after a correct code.
+
+---
+
+## 7. Sessions, cookies and request guards
+
+### 7.1 Cookies
+
+All cookies: `HttpOnly; Secure; SameSite=Strict; Path=/`, sealed (5.3),
+`__Host-` prefix in production. In development on `http://localhost` the
+prefix and `Secure` are dropped (names become `fmc_s`, etc.).
+
+| Cookie | Payload | Lifetime |
+| --- | --- | --- |
+| `__Host-fmc_s` user session | `{ k:"u", uid, sid, ver, iat, exp }` | 7 days absolute (Max-Age 604800) |
+| `__Host-fmc_f` user flow (between steps) | `{ flow, flowId, k, uid, em, exp, t, ca, s, ia, p }` (+ `ph` on `signin`, `setup_ok` and `reset_ok`) where `flow` is `signin`, `setup`, `setup_ok`, `reset`, `reset_ok`, `pwchange` | 10 minutes |
+| `__Host-fmc_a` admin session | `{ k:"a", sid, ver, iat, exp, la, sf, sup }` | 4 h absolute, 30 min idle |
+| `__Host-fmc_a1` admin step (password passed, setup, forgot) | `{ stage, exp }` where `stage` is `pw_ok`, `setup`, `reset_ok`, `replace` | 5 minutes (`reset_ok`: 10 minutes; `setup` and `replace`: 15 minutes) |
+
+Admin session fields: `la` = last activity (ms); the cookie is re-issued on
+every authenticated admin request with a new `la` (sliding idle timeout), but
+`exp` never moves. `sf` = time of the last successful TOTP or recovery code
+(step-up freshness). `sup` = `{ uid, id, notified, v }` while support mode
+is active; it only names the support session, which must match the copy
+kept with the admin session on the server (6.3.10). `v` lists views already
+audited in this support session.
+
+For unknown emails the flow cookie is still issued so the response is
+identical; verification then always fails with `bad_code`. Every flow cookie,
+real or not, has the same fields: `k` is `r` (account) or `s` (no account,
+read back as `uid: null`), `uid` is the account id or a random stand-in id of
+the same length, `t` wrong tries, `ca` code time, `s` send times and `ia`
+flow start (all ms). Real and shadow cookies are re-issued at the same steps
+(start, wrong code, resend), and the JSON is padded with the filler `p` to a
+fixed 512 bytes before sealing, so the cookie length never shows whether an
+email has an account. For flows without an account this state makes the
+answers follow the real rules: tries left go down, the 5th wrong code gives
+`code_cancelled`, 5 minutes give `code_expired`, and resend applies the same
+limits as the flow's purpose (8.2). Nothing is stored for it.
+
+`setup_ok` and `reset_ok` also carry `ph`, a keyed fingerprint of the
+account's password hash, `sessionVersion` and email at the time the code was
+confirmed. Setup and reset complete require it to still match (otherwise
+`410 flow_expired`), so a copy of the cookie cannot set the password again,
+and a flow confirmed before an email change, block, unblock or "sign out
+everywhere" cannot finish.
+
+The `signin` flow carries the same kind of fingerprint (under its own
+label, so it can never stand in for a confirmed flow), taken when the
+password was accepted. `verify` and `resend` require it to still match, and
+`verify` checks it again inside the session write: a password reset or
+change, "sign out everywhere", an email change or a block made while a
+sign-in waits for its code ends that sign-in (`410 flow_expired`).
+
+### 7.2 Session validation (every authenticated request)
+
+User: open cookie, check `exp`, read `users/<uid>.enc` fresh, require
+`status === 'active'`, `sessionVersion === ver`, and `sid` present in
+`sessions`. Any failure: clear the cookie and answer
+`401 {"error":"signed_out"}` (blocked, removed, expired and revoked all look
+the same).
+
+Admin: open cookie, check `exp` and `now - la <= 30 min`, read
+`admin/account.enc`, require `totp.status === 'active'`,
+`sessionVersion === ver`, and `sid` in `sessions`.
+
+Step-up: routes marked **[fresh]** need `now - sf <= 10 min`, otherwise
+`403 {"error":"stepup_required"}`. The UI then asks for a code via
+`POST /api/admin/stepup` and retries.
+
+Version bumps (sign out everywhere): password reset or change, "Log out
+everywhere", block, email change, admin password change or forgot, admin
+"Log out everywhere", admin authenticator replacement. A bump also clears `sessions` (the current device gets a
+fresh session where the flow says it stays signed in).
+
+### 7.3 Request guards (all `/api` routes)
+
+* Methods other than GET/HEAD: require `Origin` exactly equal to
+  `APP_ORIGIN`; if `Sec-Fetch-Site` is present it must be `same-origin`.
+  Otherwise `403 {"error":"bad_origin"}`.
+* Bodies: `Content-Type: application/json` required for bodies
+  (`415 unsupported_media_type`); size limit 64 KB (photo route: 600 KB) else
+  `413 too_large`; invalid JSON `400 invalid_json`; unknown top-level fields
+  rejected with `400 invalid_input`.
+* Response headers on every API response: `Cache-Control: no-store`,
+  `Content-Type: application/json; charset=utf-8`,
+  `X-Content-Type-Options: nosniff`.
+* The cron route instead requires `Authorization: Bearer <CRON_SECRET>`
+  (timing-safe compare) and is GET only.
+* Unknown routes: `404 {"error":"not_found"}`; wrong method:
+  `405 {"error":"method_not_allowed"}`.
+* Route resolution (`api/router.js`): the `__route` query parameter set by
+  the `vercel.json` rewrite is honoured only on the function path
+  `/api/router`, or when it names the same route as the request path. A
+  value holding `?`, `#`, `\`, `%` or a `.`/`..` segment, a repeated
+  `__route`, or a URL that cannot be parsed answers 404.
+
+### 7.4 Error format
+
+`{ "error": "<code>", ...extra }`. Extras: `retryAfter` (seconds),
+`triesLeft`, `field`, `current` (conflicts). Messages for people are written
+by the UI from the code. Status codes: 400, 401, 403, 404, 405, 409, 410,
+413, 415, 429, 500, 503.
+
+---
+
+## 8. Rate limits, lockouts and quotas
+
+### 8.1 Account lockout (`server/auth/lockout.js`)
+
+Applies to real, active user accounts and to the admin account only. Unknown
+emails have no counters (no writes); the Vercel Firewall rule (DEPLOYMENT.md)
+covers them.
+
+* Each wrong password or wrong code adds one failure (`fails` within a
+  15-minute window starting at `windowStart`; `dayFails` within 24 hours
+  starting at `dayStart`).
+* 5 failures in the window: `pausedUntil = now + 15 min`. Response
+  `429 {"error":"paused","retryAfter":...}`.
+* 15 failures in the day: `lockedUntil = max(now + 60 min, dayStart + 24 h)`
+  (locked until the 24-hour window ends) and (users) one `account_locked`
+  warning email at most once per 24 hours. Response
+  `429 {"error":"locked","retryAfter":...}`. Locking for the rest of the
+  window caps lock writes at about 15 per account per day, so a targeted
+  account cannot drain the monthly Blob write budget.
+* Write budget guard: when `usage.getApproxWrites()` is at or above
+  `LIMITS.lockWriteBudgetShare` (80 %) of `blobWriteLimit`, auth routes do not
+  persist lockout failures (`lockWritesAllowed()` returns false). Existing
+  pauses and locks are still enforced; the per-IP limiter, the second factor
+  and the Firewall rule remain the protection in that state.
+* While paused or locked, requests are refused before any password check and
+  **without a write**.
+* Attempts are reserved before the secret is checked (admin:
+  `reserveAdminAttempt()`): the failure is written first with a conditional
+  write on the record that was read, and only then is the password or code
+  checked. A parallel request that loses that write answers
+  `429 {"error":"paused","retryAfter":2}` without checking anything, so a
+  burst of requests cannot test more guesses than the counters allow. A
+  correct secret removes the provisional failure in its success write.
+* A successful sign-in resets `fails` and `windowStart` (not the day count).
+* Users accept that lock responses can show an email is registered (owner
+  decision).
+
+### 8.2 Email code limits (`server/auth/otp-limits.js`, per account)
+
+* At least 60 s between codes: `429 {"error":"resend_wait","retryAfter"}`.
+* At most 3 codes per 15 minutes and 10 per 24 hours:
+  `429 {"error":"too_many_codes","retryAfter"}`.
+* Setup and reset codes (started with only an email) have their own send
+  log and a cap of 3 per 24 hours per account, so they never use up the
+  sign-in budget. Setup/reset start always answers the neutral 200.
+* All setup and reset codes together are capped at 30 per UTC day
+  (`meta/unauth-codes.enc`), which keeps the mail relay quota for sign-in
+  codes. A slot is reserved before the code is issued, in one conditional
+  write that refuses at the cap, and given back when nothing is sent
+  (limits, mail failure), so parallel requests cannot pass the cap. Past
+  the cap, or when the reservation cannot be written, start and resend
+  answer the usual 200 and send nothing.
+* 5 wrong tries cancel the code: `410 {"error":"code_cancelled"}`.
+* Expired: `410 {"error":"code_expired"}`.
+
+### 8.3 Per-IP limiter (`server/http/ip-limit.js`)
+
+Best effort, in memory per function instance (not shared between instances):
+auth routes 20 requests per minute per IP, other API routes 120 per minute.
+Response `429 {"error":"rate_limited","retryAfter"}`. On Vercel the client
+IP comes from the first value of `x-vercel-forwarded-for`, then `x-real-ip`,
+then `x-forwarded-for` (all set by the platform). Anywhere else (the dev
+server, other hosts) forwarding headers are ignored and the socket address
+is used, because a client could set them itself. IPs are never logged or
+stored.
+
+Routes with a session guard check the session before the request body is
+read, so a request without a valid session never costs a body read (up to
+600 KB for photos).
+
+### 8.3.1 Per-account write limit and content budget (`server/http/user-limit.js`)
+
+Every authenticated route that writes is also limited per signed-in
+account, in memory per instance: template and photo writes (create, save,
+delete, revert, ack, photo upload and delete), the profile routes
+(`PATCH /me`, `PUT /me/permissions`, `POST /me/activity/seen`,
+`POST /me/logout-all`, `POST /me/delete`, password change) and
+`POST /auth/logout`: `LIMITS.userWritesPerMinute` (20) and
+`LIMITS.userWritesPerDay` (300) requests. Response
+`429 {"error":"rate_limited","retryAfter"}`. Once the approximate writes of
+the month reach `LIMITS.contentWriteBudgetShare` (70 %) of `blobWriteLimit`,
+template and photo writes and the non-essential profile writes (name,
+permissions, activity seen) answer `503 {"error":"service_paused"}`, so the
+rest of the budget stays available for sign-in and session writes; sign out
+everywhere and account deletion keep working.
+
+Monthly allowance: the storage writes (not requests) each of those requests
+makes are charged to the account in the usage meter (6.1). An account may
+cause at most `floor(blobWriteLimit × contentWriteBudgetShare / min(MAX_USERS,
+LIMITS.contentShareAccounts))` writes a month (280 with the defaults); past
+that, the budget-gated routes answer `429 {"error":"rate_limited","retryAfter","scope":"month"}`
+with `retryAfter` set to the start of the next month (the per-minute and
+per-day limits answer without `scope`). So one account can never pause
+saving for everyone. Successful answers of the budget-gated routes carry
+`X-Write-Allowance: <used>/<allowance>` and `GET /me` returns
+`saveAllowance: { used, limit, retryAfter }`, so the page can warn before
+the allowance runs out (12.2).
+
+Support mode: the admin is one limiter account (`admin`). Support-mode
+writes are charged to the admin's **own** monthly share,
+`floor(blobWriteLimit × contentWriteBudgetShare × LIMITS.adminContentShare)`
+(560 with the defaults), never to the user's share; all writes together
+still stop at the content share of the monthly budget (503 above). Support
+saves and photo replaces use the `writes` limits (20 a minute, 300 a day).
+Support views (template and photo) are reads: they use the `reads` limits,
+and only the first view of each template or photo in a support session,
+which writes the audit entry and the user's activity item, takes one step of
+the `writes` limit and is charged to the admin's share; reloading a view
+already recorded writes nothing and is not counted as a write. When the
+first view would pass the per-minute write limit it answers `429` instead of
+showing the content without its audit entry; when the month's budget or the
+admin's share is used up, the view is shown without being recorded (as
+before).
+
+Signed-in reads (`GET /me`, `/me/activity`, `/templates`, `/templates/:id`,
+`/templates/:id/photo`) are limited per account to
+`LIMITS.userReadsPerMinute` (60) and `LIMITS.userReadsPerDay` (3000), and
+every storage read is counted in the usage meter (`blobReadsApprox`).
+
+### 8.4 Other caps
+
+| Item | Cap |
+| --- | --- |
+| Pending access requests | 20 (beyond that, requests are dropped silently); the place is reserved in the directory with one conditional write that checks both caps before the user file is written |
+| Users in total | `MAX_USERS` (default 50), reserved the same way for requests and invitations |
+| Templates per user | 20 |
+| Photo size | 400 KB JPEG (409,600 bytes decoded) |
+| Name | 1-60 characters, at least one letter or digit |
+| Request note | 0-140 characters |
+| Admin support note | 0-200 characters |
+| Email | 3-254 characters, simple syntax check, lower-cased |
+| Gmail reserve | relay refuses non-priority templates when fewer than 10 sends remain today |
+
+---
+
+## 9. API reference
+
+Auth column: **none** (public), **flow** (user flow cookie), **user** (user
+session), **a1** (admin step cookie), **admin** (admin session), **[fresh]**
+(admin step-up within 10 minutes), **cron** (bearer secret). All bodies and
+responses are JSON. Rate limits from section 8 apply to all auth routes.
+
+### 9.1 Public
+
+| Method | Path | Auth | Body | Response |
+| --- | --- | --- | --- | --- |
+| GET | `/api/health` | none | - | `{ ok: true }` |
+
+### 9.2 User authentication (`server/routes/auth.js`)
+
+| Method | Path | Auth | Body | Success | Notes |
+| --- | --- | --- | --- | --- | --- |
+| POST | `/api/auth/request-access` | none | `{ email, name, note? }` | `200 { ok: true }` | Always the same answer. Creates a pending user only if the email is new, not `ADMIN_EMAIL`, pending < 20 and users < `MAX_USERS` (checked in the directory write that reserves the place; if a later step fails, the user file, index claim and directory entry are removed again). No email to the requester. |
+| POST | `/api/auth/signin` | none | `{ email, password }` | `200 { ok, masked, expiresIn: 300, resendIn: 60 }` + flow cookie `signin` | Wrong/unknown/pending/blocked/no password: `401 bad_credentials` after a dummy or real scrypt. Paused/locked: 429. Code limits: 429. Mail failure: `503 mail_unavailable`. |
+| POST | `/api/auth/verify` | flow `signin` | `{ code }` | `200 { ok: true }` + session cookie, flow cookie cleared | `401 { error: "bad_code", triesLeft }`, 410 cancelled/expired, 429 paused/locked. `410 flow_expired` when the account changed since the password was accepted (7.1, `ph`). Success adds a session entry and updates `lastSigninAt`. |
+| POST | `/api/auth/resend` | flow `signin`, `setup`, `reset` or `pwchange` | `{}` | `200 { ok, expiresIn, resendIn }` | Same limits; new code replaces the old one of the same purpose. Neutral for `uid: null` and when the shared setup/reset cap is reached. |
+| POST | `/api/auth/setup/start` | none | `{ email }` | `200 { ok: true, expiresIn, resendIn }` + flow `setup` | Code only if the account is active and has no password. |
+| POST | `/api/auth/setup/verify` | flow `setup` | `{ code }` | `200 { ok }` + flow `setup_ok` | |
+| POST | `/api/auth/setup/complete` | flow `setup_ok` | `{ password }` | `200 { ok }` + session cookie | `400 { error: "weak_password", rules }`. Signs in on this device. |
+| POST | `/api/auth/reset/start` | none | `{ email }` | `200 { ok, expiresIn, resendIn }` + flow `reset` | Code only for active accounts with a password. |
+| POST | `/api/auth/reset/verify` | flow `reset` | `{ code }` | `200 { ok }` + flow `reset_ok` | |
+| POST | `/api/auth/reset/complete` | flow `reset_ok` | `{ password }` | `200 { ok }` + session cookie | Bumps `sessionVersion`, signs in on this device, sends `password_changed`. |
+| POST | `/api/auth/logout` | user | `{}` | `200 { ok }` | Removes this `sid` from `sessions`, clears the cookie. Per-account write limit (8.3.1). |
+
+Flow steps answer `410 {"error":"flow_expired"}` when the flow cookie is
+missing, tampered, expired or of another type, or when the account changed
+in between (blocked, removed, password already set); the page then starts
+again. Malformed fields answer `400 invalid_input` with the field name only.
+`request-access`, failed `signin` and the `setup`/`reset` start steps are
+held to a minimum answer time (400 ms for failed `signin`; 1.2 s for
+`request-access` and the start steps) so the work done for a real account is
+not visible in the timing. `request-access` also does the same reads
+(directory counts, email index) for every email. Measure the p95 of these
+answers on the Blob store after deploying and raise the floor if needed. The start steps
+never reveal code limits or mail failures; the page offers "send a new code".
+
+### 9.3 Current user (`server/routes/me.js`)
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, saveAllowance: { used, limit, retryAfter } | null }` (`id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
+| PATCH | `/api/me` | user | `{ name }` | `{ ok, name }` |
+| PUT | `/api/me/permissions` | user | `{ editPositions: bool, photo: bool }` | `{ ok, perms }` |
+| POST | `/api/me/password/start` | user | `{ currentPassword, newPassword }` | `{ ok, masked, expiresIn, resendIn }` + flow `pwchange` |
+| POST | `/api/me/password/confirm` | user + flow `pwchange` | `{ code }` | `{ ok }`; bumps version, re-issues this device's session, sends `password_changed` |
+| POST | `/api/me/logout-all` | user | `{}` | `{ ok }`; bumps version, clears cookie |
+| GET | `/api/me/activity` | user | - | `{ items, unread }` |
+| POST | `/api/me/activity/seen` | user | `{}` | `{ ok }` |
+| POST | `/api/me/delete` | user | `{ confirm: "DELETE", password }` | `{ ok }`; re-checks the current password (`401 bad_password`, counts as a lockout failure like `password/start`) before deleting all the user's files, email index (only entries that still point to this user, for the email read fresh just before) and directory entry, audits `user.deleted_self`, sends `account_deleted`, clears the cookie |
+
+`password/start` with a wrong current password counts as a lockout failure
+and answers `401 { error: "bad_password" }`.
+
+### 9.4 Templates and photos (`server/routes/templates.js`)
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/api/templates` | user | - | `{ items }` (index items) |
+| POST | `/api/templates` | user | `{ name, fields, nudge }` | `201 { template }` |
+| GET | `/api/templates/:id` | user | - | `{ template }` |
+| PUT | `/api/templates/:id` | user | `{ baseRev, name?, fields, nudge }` | `{ template }`; `409 { error: "conflict", current: { rev, updatedAt, updatedBy } }` |
+| DELETE | `/api/templates/:id` | user | - | `{ ok }` (also deletes photo and previous version) |
+| POST | `/api/templates/:id/revert` | user | `{ baseRev? }` | `{ template }` (restores `.prev`, audits `user.reverted_admin_change`); with `baseRev`, `409 { error: "conflict", current }` when the stored revision differs (a save made in another tab is not replaced without warning). The page always sends it. |
+| POST | `/api/templates/:id/ack` | user | `{}` | `{ ok }` (sets `origin.ack = true`, hides the banner everywhere) |
+| GET | `/api/templates/:id/photo` | user | - | `{ mime, data }` or 404 |
+| PUT | `/api/templates/:id/photo` | user | `{ data }` (base64 JPEG) | `{ ok, bytes }`; sets `photoOnline: true` |
+| DELETE | `/api/templates/:id/photo` | user | - | `{ ok }`; sets `photoOnline: false` |
+
+Conflict rule: the server reads the template fresh and compares `rev` with
+`baseRev`; the write uses `ifMatch`. Either mismatch gives 409. Every
+successful save that writes increments `rev`; a user save identical to the
+stored template (same name, positions and nudge, no unseen admin tag) writes
+nothing and returns the template unchanged. Duplicate names give
+`409 { error: "name_taken" }`. More than 20 templates gives
+`409 { error: "template_limit" }`. Ids not belonging to the session user
+give 404 (the user id always comes from the session).
+
+### 9.5 Admin authentication and profile (`server/routes/admin-auth.js`, `admin-profile.js`)
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/api/admin/setup/status` | none | - | `{ open: bool }` (true only if the setup token is configured and no active admin exists) |
+| POST | `/api/admin/setup/start` | none | `{ token, email, password }` | `{ otpauthUri, secret }` + a1 `setup`; token compared timing-safe; `email` must equal `ADMIN_EMAIL`; refused (`403 setup_closed`) once an active admin exists |
+| POST | `/api/admin/setup/confirm` | a1 `setup` | `{ code }` | `{ recoveryCodes: [10] }` + admin session; audits `admin.setup` |
+| POST | `/api/admin/signin` | none | `{ email, password }` | `{ ok }` + a1 `pw_ok`; neutral `401 bad_credentials` |
+| POST | `/api/admin/verify` | a1 `pw_ok` | `{ code }` or `{ recoveryCode }` | `{ ok, recoveryLeft }` + admin session; `401 { error: "bad_code", triesLeft }` |
+| POST | `/api/admin/stepup` | admin | `{ code }` | `{ ok }` (re-issues the cookie with a new `sf`) |
+| POST | `/api/admin/logout` | admin | `{}` | `{ ok }` |
+| POST | `/api/admin/logout-all` | admin | `{}` | `{ ok }` |
+| POST | `/api/admin/forgot` | none | `{ email, code, recoveryCode }` | `{ ok }` + a1 `reset_ok`; both factors required; consumes the recovery code |
+| POST | `/api/admin/forgot/complete` | a1 `reset_ok` | `{ password }` | `{ ok }` + admin session; bumps version |
+| GET | `/api/admin/me` | admin | - | `{ email, name, totpSince, recoveryLeft, sessions, sessionEndsAt, idleEndsAt, passwordChangedAt, lastCodeAt, support }` (`lastCodeAt`: time of the last accepted authenticator code; `support`: `{ uid }` while support mode is active, else null) |
+| PATCH | `/api/admin/me` | admin | `{ name }` | `{ ok }` |
+| POST | `/api/admin/password` | admin | `{ currentPassword, newPassword, code }` | `{ ok }`; bumps version, re-issues this session |
+| POST | `/api/admin/recovery-codes` | admin | `{ code }` | `{ recoveryCodes: [10] }` |
+| POST | `/api/admin/totp/replace/start` | admin | `{ code }` or `{ recoveryCode }` | `{ otpauthUri, secret }` (stored in `totpPending`) |
+| POST | `/api/admin/totp/replace/confirm` | admin | `{ code }` (from the new app entry) | `{ ok }`; bumps version, re-issues this session, audits `admin.totp_replaced` |
+
+Admin lockout follows 8.1 (5 failures: 15 minutes; 15 per day: 1 hour). Audit
+writes happen on successful sign-in and on lock events only, never per
+failure, to protect the write budget.
+
+### 9.6 Admin console (`admin-users.js`, `admin-support.js`, `admin-audit.js`)
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/api/admin/users` | admin | query `status=pending|active|blocked` | `{ items, counts }` from the directory |
+| GET | `/api/admin/usage` | admin | - | `{ emailsToday, emailLimit, emailsRemaining, blobWritesApprox, blobReadsApprox, blobWriteLimit: 2000, pending }` |
+| POST | `/api/admin/users/invite` | admin [fresh] | `{ email, name }` | `{ ok }`; active user without password, `invited` email with the setup link |
+| POST | `/api/admin/users/:id/approve` | admin [fresh] | `{}` | `{ ok }`; `approved` email (without the requester-typed name) |
+| POST | `/api/admin/users/:id/reject` | admin | `{}` | `{ ok }`; deletes the pending user and its email index; no email |
+| POST | `/api/admin/users/:id/block` | admin [fresh] | `{}` | `{ ok }`; active or pending users; bumps version; ends any support session for the user. A request blocked before approval is still request data: it is purged 30 days after it was made and does not count towards `MAX_USERS` |
+| POST | `/api/admin/users/:id/unblock` | admin [fresh] | `{}` | `{ ok, status }`; back to active, or to pending when never approved |
+| POST | `/api/admin/users/:id/remove` | admin [fresh] | `{ confirmEmail }` | `{ ok }`; must match the user's email; deletes all their data |
+| POST | `/api/admin/users/:id/email` | admin [fresh] | `{ newEmail }` | `{ ok }`; re-indexes (create-only on the new index), bumps version, `email_changed` to old and new address |
+| POST | `/api/admin/support/:uid/start` | admin [fresh] | `{}` | `{ user: { email, name, perms }, items }`; active users only (`409 invalid_state` for pending and blocked); stores the support session with this admin session (6.3.10) and sets `sup` in the admin cookie; audits `support.started` |
+| POST | `/api/admin/support/end` | admin | `{}` | `{ ok }`; clears the server copy first, so earlier copies of the cookie stop working; audits `support.ended` |
+| GET | `/api/admin/support/:uid/templates/:tid` | admin + support for `:uid` (cookie and server copy match, user active; else `403 support_not_started` or `409 invalid_state`) | - | `{ template }`; audits `support.viewed_template` once per support session and template, and only while the content write budget and the admin's share allow; `reads` limit, the first (audited) view also takes one `writes` step (8.3.1) |
+| GET | `/api/admin/support/:uid/templates/:tid/photo` | same | - | `{ mime, data }`; `403 photo_not_allowed` unless `perms.photo`; audits `support.viewed_photo` (once per session and template, same rules as above) |
+| PUT | `/api/admin/support/:uid/templates/:tid/photo` | same + `perms.photo` | `{ data, note? }` | `{ ok }`; audits `support.replaced_photo`; `409 photo_not_online` when the user keeps the photo on their device only; the write is conditional on the template record just read (ifMatch on its etag), so a change by the user in between (for example switching to "this device only") answers `409 conflict`, the admin's photo is removed again (or the earlier one put back) and `photoOnline` is never turned back on |
+| POST | `/api/admin/support/:uid/templates/:tid/save` | same + `perms.editPositions` | `{ mode: "new" | "overwrite", confirmOverwrite?, baseRev, fields, nudge, name?, note? }` | `{ template }`; see below |
+| GET | `/api/admin/audit` | admin | query `user`, `action`, `days` (1-365, default 30), `cursor` | `{ items, cursor }`, 20 per page, newest first |
+
+Support save rules:
+
+* `mode: "new"` (default in the UI): creates a new template for the user named
+  `name` or `<original name> V2` (then V3, ...), truncated to 60 characters;
+  `origin = { kind: "added", at, note, changed, ack: false }`; the original is
+  untouched.
+* `mode: "overwrite"` requires `confirmOverwrite: true` and `baseRev`; copies
+  the current version to `.prev.enc` with `keptUntil = now + 30 days`
+  (replacing any older `.prev`), saves the new values with
+  `origin = { kind: "edited", ... }`, sets `prevUntil` in the index.
+* `changed` lists the field keys whose values differ from the source
+  template (`date`, `payee`, `words1`, `words2`, `figures`, `nudge`);
+  `detail` in the audit says e.g. `Amount X 136.5 → 134.5`.
+* Each save appends to `activity/<uid>.enc` and the audit log. The first
+  change in a support session sends one `support_change` email to the user
+  (template name and note) and sets `notified` in the server copy of the
+  support session (and the cookie); later saves in the same session send
+  nothing, even with an older copy of the cookie. Viewing alone sends no email but is audited and
+  shown in the user's activity.
+* `403 { error: "edit_not_allowed" }` when `perms.editPositions` is false.
+
+### 9.7 Cron (`server/routes/cron.js`)
+
+| Method | Path | Auth | Success |
+| --- | --- | --- | --- |
+| GET | `/api/cron/daily` | cron | `{ ok, partial: bool, digest: bool, purged: { pending, prev, otp, audit, orphans }, reconciled: { added, removed }, reseal? }` (`reseal: { keys: { <kid>: n }, resealed, remaining }` only while `DATA_KEY_PREVIOUS` is set) |
+
+---
+
+## 10. Email relay protocol (Google Apps Script)
+
+The Apps Script web app is a mail sender only. It holds no user data and no
+logic beyond checks.
+
+### 10.1 Request (server to relay)
+
+`POST MAIL_RELAY_URL` with header `Content-Type: text/plain;charset=utf-8`
+and body:
+
+```json
+{ "p": "<base64url of the payload JSON>", "s": "<hex HMAC-SHA256(MAIL_RELAY_SECRET, p)>" }
+```
+
+Payload:
+
+```json
+{ "v": 1, "ts": 1765100000000, "nonce": "<22 chars>", "action": "send | quota",
+  "template": "signin_code", "to": "user@example.com",
+  "data": { "code": "481902", "name": "Layla" } }
+```
+
+The client (`server/mail/relay-client.js`) follows the Apps Script redirect,
+times out after 8 seconds, and returns `{ ok, remaining }` or throws
+`MailUnavailableError`. It never logs the recipient, the code or the body.
+
+### 10.2 Checks in `Code.gs` (`doPost`)
+
+1. Parse the body; recompute the HMAC with the `RELAY_SECRET` Script Property
+   and compare in constant time (compare every byte); otherwise
+   `{ ok: false, error: "auth" }`.
+2. `|now - ts| <= 300 s`.
+3. Nonce not seen before: `CacheService.getScriptCache()` key `n:<nonce>`
+   kept for 600 s; seen means `{ ok: false, error: "replay" }`.
+4. `template` must be in the fixed list below; `to` must be a single address
+   (`^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$`, max 254).
+5. `data` is validated per template (`code` `^\d{6}$`; `name` 0-60 plain
+   characters; `note` 0-200; `templateName` 0-60; `count` integer). Text
+   values must not contain the characters refused by `CONTROL_RE` in
+   `server/validate.js` (C0/C1 controls, U+2028/2029, zero-width and bidi
+   controls U+061C, U+200B-200F, U+202A-202E, U+2060-2064, U+2066-2069,
+   U+FEFF, and characters that show as a blank: U+00AD, U+034F, U+115F,
+   U+1160, U+17B4-17B5, U+180B-180F, U+2800, U+3164, U+FE00-FE0F, U+FFA0,
+   U+1D173-1D17A, tag characters U+E0000-E007F, U+E0100-E01EF), lone
+   surrogates and runs of four or more combining marks; the script uses the
+   same checks. Unknown keys are rejected. All values are HTML-escaped by
+   the script.
+6. Quota: `MailApp.getRemainingDailyQuota()`; for non-priority templates,
+   refuse with `{ ok: false, error: "quota" }` when 10 or fewer remain.
+   Priority templates: `account_locked`, `password_changed`, `admin_digest`,
+   `email_changed`, `account_deleted`.
+7. Send with `MailApp.sendEmail({ to, subject, body, htmlBody, name: "fillmycheque" })`.
+   Links are built by the script from the `APP_URL` Script Property, never
+   taken from the request.
+8. Reply `{ ok: true, remaining }`. `action: "quota"` only replies with
+   `{ ok: true, remaining }`.
+
+### 10.3 Templates
+
+| Template | Data | Content |
+| --- | --- | --- |
+| `signin_code` | `code` | "Your sign-in code is 481902. It expires in 5 minutes." |
+| `setup_code` | `code` | code to set up the password |
+| `reset_code` | `code` | code to reset the password |
+| `pwchange_code` | `code` | code to confirm a password change |
+| `password_changed` | - | confirmation; "If this wasn't you, contact the admin" |
+| `account_locked` | - | warning; suggests changing the password |
+| `approved` | - | access approved ("Hello,"), link `APP_URL/setup`. No name: it was typed by the requester, and the email comes from the owner's address. |
+| `invited` | `name` | invitation, link `APP_URL/setup` |
+| `support_change` | `templateName`, `note` | the admin changed or added a template; test on plain paper first; link `APP_URL/app` |
+| `email_changed` | - | sent to the old and the new address |
+| `account_deleted` | - | confirmation of deletion |
+| `admin_digest` | `count`, `newCount` | daily summary of pending requests, link `APP_URL/admin` |
+
+Every email ends with: "fillmycheque · Copyright (c) 2026 Mohamed Abdelgawwad".
+
+### 10.4 Script Properties
+
+`RELAY_SECRET` (same value as `MAIL_RELAY_SECRET`), `APP_URL` (same as
+`APP_ORIGIN`). The web app is deployed as "Execute as: Me", "Who has access:
+Anyone"; the HMAC is what protects it.
+
+---
+
+## 11. Daily cron job
+
+`vercel.json`: `"crons": [{ "path": "/api/cron/daily", "schedule": "0 5 * * *" }]`.
+Steps (each step catches its own errors so one failure does not stop the
+others):
+
+1. **Digest**: if there are pending requests, send `admin_digest` to
+   `ADMIN_EMAIL` with the pending count and the number new since
+   `lastDigestAt`; audit `system.digest`. At most one digest per UTC day
+   (a run started again the same day skips it). The day is claimed first
+   with a conditional write of `lastDigestAt` in `meta/cron.enc`, so two
+   overlapping runs send one email, and nothing is sent if the state cannot
+   be read; a digest that could not be sent gives the claim back and is tried
+   again on the next run. Only the two counts are sent.
+2. **Purge pending**: delete access requests older than 30 days (user file,
+   email index, directory entry): pending users, and users blocked before
+   they were ever approved.
+3. **Purge previous versions**: delete `.prev.enc` files past `keptUntil` and
+   clear `prevUntil` in the index.
+4. **Purge stale codes**: delete `otp/*.enc` whose `current` is null or
+   expired and whose `sends` are older than 24 hours.
+5. **Purge audit**: delete audit files older than 400 days (the `<inv>`
+   prefix gives the time without reading).
+6. **Purge orphans**: files under `templates/<id>/`, `photos/<id>/` and
+   `activity/<id>.enc` whose `users/<id>.enc` does not exist (content a
+   request wrote while the account was being deleted). The user is read
+   again before deleting.
+7. **Reconcile directory** with `list('users/')` (also removes directory
+   places reserved by a request whose user file was never written).
+8. **Re-seal** (only while `DATA_KEY_PREVIOUS` is set): objects of every
+   prefix still sealed under another key id are re-sealed with the current
+   `DATA_KEY` (raw read, open, seal, write with `ifMatch`), at most 300 per
+   run and none once the month's writes pass 80 % of the budget. The count
+   per key id is returned (`reseal`) and logged (`cron_reseal`, `kid`,
+   `count`).
+9. Write `meta/cron.enc`; audit `system.purge` only if something was deleted.
+
+Time budget: no new step or batch starts after 8 s of wall time, so the run
+stays inside the 10 s function limit. Skipped work is logged as
+`cron_partial`, the reply has `partial: true` and `ok: false`, and the next
+daily run continues (every step only acts on what is still due).
+
+---
+
+## 12. Front end: pages, modules and client storage
+
+### 12.1 Visual language
+
+Same as V1: system font stack `"Segoe UI", system-ui, sans-serif`, 15 px base,
+background `#f4f5f7`, white cards with `1px solid #d8dce2` borders and 10 px
+radius, ink `#1b1f24`, muted `#5d6672`, accent `#0b5cad`, success
+`#1f8a3b`, warning `#b26a00`, danger `#b42318`. One primary button per
+screen; red only for destructive actions and the support-mode banner.
+Status always has an icon and words (✓ ⚠ ✕ ℹ ○). 3 px focus ring. Text
+contrast at least 4.5:1. Phones: one column, 48 px controls, 44 px minimum tap
+targets. Messages use `role="status"` or `role="alert"`. No dark mode and no
+right-to-left layout in this version.
+
+### 12.2 Pages
+
+| URL | File | Purpose | Design section |
+| --- | --- | --- | --- |
+| `/` | `index.html` + `js/pages/signin.js` | sign in step 1 (email + password) and step 2 (6-digit code) | 11.2, 11.3, 11.17 |
+| `/request` | `request.html` | request access and the identical confirmation | 11.5 |
+| `/setup` | `setup.html` | email → code → password, then signed in | 11.6 |
+| `/reset` | `reset.html` | email → code → new password → done | 11.7 |
+| `/app` | `app.html` | main app; `#templates` list; `#profile` profile and settings | 11.8-11.11, 11.17 |
+| `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#audit`, `#profile` | 11.4, 11.12-11.15, 11.17 |
+| `/admin/setup` | `admin-setup.html` | one-time authenticator setup with QR and recovery codes | 11.16 |
+
+Rules for all page code:
+
+* No inline scripts, no inline event handlers, no `style` attributes in HTML
+  and none set with `setAttribute`. Positions and sizes are set through
+  CSSOM (`el.style.left = ...`) or CSS custom properties.
+* Never assign untrusted data to `innerHTML`; build DOM with
+  `js/lib/dom.js` (`h(tag, attrs, ...children)` using `textContent`).
+* Every input has a visible `<label>`. Password fields have a real
+  Show/Hide `<button>` with `aria-pressed`. Sign-in uses
+  `autocomplete="username"` and `"current-password"`; new passwords use
+  `"new-password"`; code fields use `inputmode="numeric"` and
+  `autocomplete="one-time-code"`.
+* The 6-digit code input (`js/lib/otp-input.js`) is six boxes that behave
+  like one field labelled "6-digit code": typing moves forward, Backspace
+  moves back, pasting `481902` or `481 902` fills all, submit on the sixth
+  digit. Countdown (5:00) and resend wait (60 s) mirror the server.
+* `js/lib/api.js`: `api(method, path, body)` with `credentials: 'same-origin'`,
+  JSON, and a standard error object `{ status, error, retryAfter, triesLeft }`.
+  A `401 signed_out` on the app or admin page shows the signed-out notice
+  ("You've been signed out. Sign in again to save templates. What you typed
+  is still here.") without losing typed data. `503 service_paused` shows the
+  paused notice. Network failure shows the offline notice. `429
+  rate_limited` gives the wait in plain words ("Please wait 2 minutes and
+  try again", or days for the monthly allowance) and, on template and photo
+  saves, says the changes are still here and kept on this device; unsaved
+  positions stay in the editor and in the device draft. When the account has
+  used `LIMITS.allowanceWarnAt` (80 %) of its monthly save allowance
+  (`X-Write-Allowance` or `GET /me` `saveAllowance`) the app shows an
+  "allowance" banner; once it is used up the banner says when saving starts
+  again and the save buttons are disabled until then (printing works). The
+  admin console shows the same kind of notice for the admin's own share, and
+  its support save and photo messages say the edits are still in the editor.
+* The user pages never mention the admin page, and `/admin` is not linked
+  from any user page.
+
+### 12.3 Main app modules (`public/js/app/`)
+
+* `cheque.js`: the V1 engine as a module. Constants and functions copied
+  exactly (`DEFAULT_FIELDS` with widths, `SCAN_DX = 3.45`, `SCAN_DY = 0.15`,
+  `CHEQUE_ON_PAGE_X = 10.55`, `CHEQUE_ON_PAGE_Y = 0.35`, `PT = 11`, `PT_MM`,
+  `validPt`, `widthMM`, `fitPt`, `splitTwoLines`, `render(sample)` logic,
+  calibration crosses at 20/20 and 175/75 mm, corner marks, `figures()` with
+  `**` stars, `ddmmyyyy()` producing `DD-MM-YYYY`). Rendering uses DOM and
+  CSSOM only (the V1 `innerHTML` in `cross()` becomes DOM building with CSS
+  classes).
+* `words.js`: `toWords`, `under1000`, `parseAmount`, `amountWords` exactly as
+  V1 (Dirham/Dirhams, Fils, "Only"), plus the "Edit amount in words" logic.
+* `positions.js`: the Text positions table (locked by default, unlock tick,
+  "(changed)" marks, Reset to template), V1 coordinates shown as field value
+  plus `SCAN_DX/SCAN_DY`; on phones one card per item with − / + steppers
+  (0.5 mm per tap, 0.25 pt for size).
+* `templates.js`: template bar (select, Save to "<name>", Save as copy…),
+  My templates view (Use, Rename, Delete with confirm dialog, Revert admin
+  change, + New from standard layout), the admin badge and banner, the
+  conflict dialog (Keep editing, focused first / Save mine as a copy /
+  Reload their version; Esc = Keep editing),
+  unsaved position drafts kept in `localStorage` per template until saved.
+* `photo-db.js`: IndexedDB database `fillmycheque`, store `photos`, key
+  `<templateId>`, value `{ blob, owner, updatedAt }` where `owner` is the
+  account tag (12.4); records of another account are ignored.
+* `photos.js`: choose or take a photo (`<input type="file" accept="image/*">`,
+  no `capture` attribute so phones offer the gallery as well as the camera),
+  decode with `createImageBitmap(file, { imageOrientation: 'from-image' })`,
+  draw to a canvas (long edge at most 1600 px), `toBlob('image/jpeg', q)`
+  stepping quality 0.85 → 0.5 and then scaling down until at most 400 KB.
+  Stored on the device by default. The switch "Keep this photo in my account
+  (encrypted)" uploads it (`PUT /api/templates/:id/photo`) and Off deletes the
+  online copy (the device copy stays; an account copy that was only shown
+  is written to the device first). An account copy opened on a device
+  without its own copy is shown from memory only and never written to
+  IndexedDB, so nothing of it stays on a shared computer. The photo is shown as the cheque
+  background through an object URL (`blob:`), stretched to 195 × 95 mm; with
+  no photo the standard image `assets/cheque-enbd.jpg` is used at
+  `SCAN_DX/SCAN_DY`, 188.1 × 94.7 mm, exactly as V1. Photos never print.
+* `profile.js`, `banners.js`, `offline.js`, `main.js` (wires everything,
+  hash views `#templates` and `#profile`).
+
+### 12.4 Client storage
+
+| Key | Where | Content |
+| --- | --- | --- |
+| `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1) |
+| `fmc.printToggles.v1` | localStorage | Print the date / beneficiary / amount ticks |
+| `fmc.customWords.v1` | localStorage | edited amount in words for the current amount |
+| `fmc.<tag>.activeTemplate.v1` | localStorage | id of the template in use |
+| `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions and nudge |
+| `fillmycheque/photos` | IndexedDB | photos picked on this device, per template, with `owner = <tag>` |
+
+`<tag>` is a 16-hex-character FNV-1a tag of the account id from `GET /api/me`
+(`device-data.js` `userTag`), so accounts sharing one browser profile do not
+see each other's drafts, template choice or photo notes. It separates data
+only and is not used for any access decision.
+
+"Log out" clears `fmc.lastInput.v1` and `fmc.customWords.v1` and empties the
+form, also when the server cannot be reached (the page then says the session
+could not be ended on the server). "Delete my account" opens a dialog that
+needs the word `DELETE` typed and the **current password** (field labelled
+"Current password", `autocomplete="current-password"`, described by a
+short note); the button stays disabled until both are filled. A wrong
+password marks the field invalid (`aria-invalid`, message linked with
+`aria-describedby`, focus moved back to it) and says that nothing was
+deleted; a paused account shows the wait time. There is no admin route that
+deletes the signed-in admin's own account; the admin removes other users
+with `POST /api/admin/users/:id/remove`, which needs a fresh authenticator
+code and the user's email typed. After a successful deletion the page
+clears that account's own device data only: its `fmc.<tag>.*` keys
+(template choice and drafts), the cheque details and edited wording of the
+session (`fmc.lastInput.v1`, `fmc.customWords.v1`) and the IndexedDB photos
+whose `owner` is its tag (`photo-db.js` `clearOwner`, `device-data.js`
+`clearAccountKeys`). Other accounts that use the same browser profile keep
+their drafts, template choice and photos; the print ticks
+(`fmc.printToggles.v1`) are a device setting and stay. If the
+delete request finds the session already ended, only the cheque details are
+cleared, as on Log out. A session expiry clears nothing. Account copies
+of photos are never stored on the device (12.3), so there is nothing of them
+to clear.
+
+---
+
+## 13. Printing and calibration (parity with V1)
+
+* `@page { size: A4 portrait; margin: 0; }`; only the preview prints; the
+  sheet becomes 210 × 297 mm fixed at 0,0; the cheque is placed at
+  `--cx`/`--cy` = `CHEQUE_ON_PAGE_X`/`CHEQUE_ON_PAGE_Y` mm; the background
+  photo is removed when printing; text is Arial bold, black, `line-height: 1`;
+  baseline placement `top = y + SCAN_DY - pt * PT_MM * 0.78 + nudge.y`.
+* Auto text size starts at 11 pt and shrinks to fit (`fitPt`); amount in
+  words prefers one line down to 8 pt, then wraps onto line 2 (V1 algorithm
+  unchanged); a fixed size wraps at that size.
+* Test print shows the calibration crosses and a dashed outline, using
+  sample values when fields are empty.
+* Print validation messages are V1's ("Nothing is ticked to print…",
+  "Please fill in … first (or untick it).", "Click ✓ in the amount-in-words
+  box to apply your edit first…").
+* Printing locks the positions table (as V1).
+* A test page comparing a V1 print preview with the online print preview for
+  the same inputs must show identical element positions (automated check in
+  the main app module's tests: compute positions from both engines and
+  compare to 0.01 mm).
+
+---
+
+## 14. Security controls checklist
+
+From design section 9 (infosec review) and section 12.3; each item lists
+where it is implemented.
+
+| # | Control | Where |
+| --- | --- | --- |
+| S1 | Unknown emails cause no Blob write and no email | auth routes, lockout |
+| S2 | Per-account code limits: 60 s gap, 3 / 15 min, 10 / day | otp-limits |
+| S3 | Max 20 pending requests; one daily admin digest; no email to requesters | request-access, cron |
+| S4 | Vercel Firewall rate-limit rule on every `POST` under `/api/` (covers the direct `/api/router` path too): **mandatory before go-live** | DEPLOYMENT.md |
+| S5 | Admin is fixed by `ADMIN_EMAIL`, never by data | config, admin guard |
+| S6 | One encrypted file per user under a random id; email index by HMAC | repo, envelope |
+| S7 | Conditional writes (`ifMatch`, `createOnly`) and fresh reads | secure-store |
+| S8 | Codes from `crypto.randomInt`; HMAC with secret key; constant-time compare; new code cancels old; 5 tries; lock rules | codes, otp, lockout |
+| S9 | Admin uses password + TOTP, never email; 10 recovery codes stored as HMACs | admin-auth |
+| S10 | TOTP replay protection via `lastUsedStep`; ±1 step | totp |
+| S11 | Relay requests signed, timestamped, nonce-checked; fixed templates built in the script; quota reserve | relay-client, Code.gs |
+| S12 | Session version and session list checked on every request; block/logout revoke immediately | sessions |
+| S13 | `__Host-` cookies, HttpOnly, Secure, SameSite=Strict, sealed | cookies, seal |
+| S14 | Origin check and JSON content type on every state change | guards |
+| S15 | Photo separate, JPEG only, max 400 KB, re-encoded in the browser | photos |
+| S16 | User id from the session only; random ids; strict validation of every field | routes, validate |
+| S17 | No inline script or style; DOM built safely; strict CSP (Trusted Types enforced) and security headers | public, vercel.json |
+| S18 | Same answers and similar timing for every email (dummy scrypt) | auth routes |
+| S19 | Secrets in Production env only; logs never contain emails, codes, cookies, passwords or IPs | config, log |
+| S20 | Delete my account needs `DELETE` and the current password (wrong password counts towards lockout) and removes everything, sessions first, with a second pass and a daily orphan sweep; pending purged after 30 days | me, user-data, cron |
+| S21 | Admin session 4 h max, 30 min idle; step-up within 10 min for approve, invite, block, unblock, remove, change email, support start | admin guard |
+| S22 | Support mode: permissions enforced by the server; photo never loaded without permission; every action audited and shown to the user; revert for 30 days | admin-support |
+| S23 | Envelope encryption AES-256-GCM with path-bound AAD and key id for rotation; daily re-seal while a previous key is set | envelope, cron |
+| S24 | Passwords: 10-128 chars, common-list and email-name checks, scrypt + pepper | password, policy |
+| S25 | Setup token compared timing-safe; setup closed once an admin exists | admin-auth |
+| S26 | Cron route requires `CRON_SECRET` | cron |
+| S27 | Fail closed on missing configuration in production, on duplicate keys or secrets, and on non-production Vercel environments | config |
+| S28 | `Cache-Control: no-store` on all API responses | vercel.json, respond |
+
+### 14.1 Security headers (`vercel.json`, all paths)
+
+```
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'; upgrade-insecure-requests
+Strict-Transport-Security: max-age=63072000; includeSubDomains
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+X-Robots-Tag: noindex, nofollow
+```
+
+`/api/(.*)` additionally: `Cache-Control: no-store`. HTML, CSS and JS:
+`Cache-Control: public, max-age=0, must-revalidate`. `/assets/(.*)`:
+`public, max-age=86400`.
+
+(The photo picker is a plain `<input type="file" accept="image/*">` without
+a `capture` attribute, so it needs no camera permission policy; phones offer
+the camera and the gallery from the system picker.)
+
+---
+
+## 15. Logging and privacy
+
+`server/log.js` writes one JSON line per event with an allow-list of fields:
+`event`, `route`, `method`, `status`, `ms`, `error` (code only), `uid`
+(random id), `tid`, `path` (Blob path), `count`, `kid`. Anything else passed
+in is dropped. Never logged: emails, names, notes, codes, passwords, hashes,
+cookies, tokens, IP addresses, user agents, request bodies, cheque content.
+Stack traces are logged for unexpected errors only after the message has been
+replaced with the error class name.
+
+The development console relay (section 16) prints emails including codes to
+the terminal; it is never available on Vercel.
+
+---
+
+## 16. Local development and tests
+
+* `npm run dev` → `node scripts/dev-server.js` (port `PORT` or 3000). Serves
+  `public/` with the same clean URLs, rewrites and headers as `vercel.json`
+  (it reads `vercel.json`), and sends `/api/*` to `createApp()` with:
+  * the memory store by default, or the file store under `source/.data/` with
+    `DEV_STORE=file`;
+  * keys from the environment, else random keys created at start (with
+    `DEV_STORE=file`, these keys are kept in
+    `source/.data/dev-keys.local.json` so data stays readable between runs;
+    the dev server refuses to start if `VERCEL=1`);
+  * the console relay, which prints each email (template, masked recipient,
+    data) to the terminal, clearly marked `[dev mail]`;
+  * cookies without `__Host-` and `Secure` on `http://localhost`.
+* `npm test` → `node --test test/` using `node:test` and `node:assert/strict`.
+  Helpers in `test/helpers/`: `makeApp({ now })` with memory store, fixed
+  test keys, fake clock and a capturing mail relay; `call(app, { method, path, headers, body, cookies })`
+  returning `{ status, headers, json, cookies }`; a cookie jar. Tests must not
+  need the network or real secrets.
+* `npm run check` → `node --check` over all JS files (syntax only).
+* Headless Chrome for page checks:
+  `"C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --user-data-dir=<temp dir> --screenshot=<file> --window-size=1280,900 http://localhost:3000/`.
+
+---
+
+fillmycheque · Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+For collaboration or licensing: info@gawad.dev

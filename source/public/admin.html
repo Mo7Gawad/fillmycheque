@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<!--
+  fillmycheque - admin page: sign-in (password, then Microsoft Authenticator or a recovery code) and the admin console
+  Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin · fillmycheque</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/admin.css">
+  <script type="module" src="/js/admin/main.js"></script>
+</head>
+<body class="auth is-booting">
+
+  <!-- ===================== Sign-in ===================== -->
+  <main class="auth-main" id="signin-area" hidden>
+
+    <!-- Step 1: email and password -->
+    <section class="card auth-card admin-card" id="step-password" aria-labelledby="admin-signin-title">
+      <span class="step-pill">Step 1 of 2</span>
+      <h1 id="admin-signin-title" class="auth-brand" tabindex="-1">
+        <img class="auth-brand__icon" src="/assets/icon.svg" alt="" width="26" height="26">
+        fillmycheque <span class="admin-tag">Admin</span>
+      </h1>
+      <p class="auth-lead">Sign in with the admin email and password, then a code from Microsoft Authenticator.</p>
+      <div id="admin-signin-status" class="status-region"></div>
+      <form id="admin-signin-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="admin-email">Admin email</label>
+          <input class="input" id="admin-email" name="email" type="email" autocomplete="username" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div id="admin-password-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="admin-signin-submit" type="submit">Continue</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Step 2: Microsoft Authenticator code -->
+    <section class="card auth-card admin-card" id="step-code" aria-labelledby="admin-code-title" hidden>
+      <span class="step-pill">Step 2 of 2</span>
+      <h1 id="admin-code-title" tabindex="-1">Enter the 6-digit code from Microsoft Authenticator</h1>
+      <p class="auth-lead" id="admin-code-lead">Open the app and look for “fillmycheque · admin”. Codes change every 30 seconds.</p>
+      <div id="admin-code-status" class="status-region"></div>
+      <form id="admin-code-form" method="post" novalidate>
+        <div id="admin-otp-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="admin-code-submit" type="submit">Sign in as admin</button>
+        </div>
+      </form>
+      <div class="auth-secondary admin-secondary">
+        <button class="btn-link" id="use-recovery" type="button">Phone not with you? Use a recovery code instead</button>
+        <button class="btn-link" data-action="back" type="button">Back to sign in</button>
+      </div>
+      <p class="muted small admin-session-note">Admin sessions end after 4 hours, or 30 minutes without activity.</p>
+    </section>
+
+    <!-- Step 2 alternative: recovery code -->
+    <section class="card auth-card admin-card" id="step-recovery" aria-labelledby="admin-recovery-title" hidden>
+      <span class="step-pill">Step 2 of 2</span>
+      <h1 id="admin-recovery-title" tabindex="-1">Use a recovery code</h1>
+      <p class="auth-lead">Type one of the recovery codes you saved when the authenticator was set up.</p>
+      <div id="admin-recovery-status" class="status-region"></div>
+      <form id="admin-recovery-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="admin-recovery">Recovery code</label>
+          <input class="input input-code" id="admin-recovery" name="recovery" type="text" autocomplete="off" autocapitalize="characters"
+                 spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" aria-describedby="admin-recovery-warn">
+        </div>
+        <div class="status status--warn" role="note" id="admin-recovery-warn">
+          <span class="status__icon" aria-hidden="true">⚠</span>
+          <span class="status__text">Each recovery code works once. After signing in you'll see how many of 10 are left; replace the authenticator or make new codes from your profile.</span>
+        </div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="admin-recovery-submit" type="submit">Sign in as admin</button>
+        </div>
+      </form>
+      <div class="auth-secondary admin-secondary">
+        <button class="btn-link" id="use-code" type="button">Use authenticator code instead</button>
+        <button class="btn-link" data-action="back" type="button">Back to sign in</button>
+      </div>
+      <p class="muted small admin-session-note">Admin sessions end after 4 hours, or 30 minutes without activity.</p>
+    </section>
+
+    <!-- Forgot password: authenticator code and one recovery code -->
+    <section class="card auth-card admin-card" id="step-forgot" aria-labelledby="admin-forgot-title" hidden>
+      <h1 id="admin-forgot-title" tabindex="-1">Admin · Forgot password</h1>
+      <p class="auth-lead">No email is used. Prove it's you with both:</p>
+      <div id="admin-forgot-status" class="status-region"></div>
+      <form id="admin-forgot-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="forgot-email">Admin email</label>
+          <input class="input" id="forgot-email" name="email" type="email" autocomplete="username" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div id="forgot-otp-slot"></div>
+        <div class="field">
+          <label class="label" for="forgot-recovery">One recovery code</label>
+          <input class="input input-code" id="forgot-recovery" name="recovery" type="text" autocomplete="off" autocapitalize="characters"
+                 spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+        </div>
+        <p class="muted small" id="admin-forgot-note">Uses up that recovery code; other sessions are signed out.</p>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="admin-forgot-submit" type="submit" aria-describedby="admin-forgot-note">Continue to new password</button>
+        </div>
+      </form>
+      <div class="auth-secondary admin-secondary">
+        <button class="btn-link" data-action="back" type="button">Back to sign in</button>
+      </div>
+    </section>
+
+    <!-- Forgot password: the new password -->
+    <section class="card auth-card admin-card" id="step-newpw" aria-labelledby="admin-newpw-title" hidden>
+      <h1 id="admin-newpw-title" tabindex="-1">Choose a new admin password</h1>
+      <p class="auth-lead">You'll be signed in on this device. Other admin sessions are signed out.</p>
+      <div id="admin-newpw-status" class="status-region"></div>
+      <form id="admin-newpw-form" method="post" novalidate>
+        <div id="admin-newpw-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="admin-newpw-submit" type="submit">Save and sign in</button>
+        </div>
+      </form>
+    </section>
+  </main>
+  <footer class="auth-footer" id="signin-footer" hidden>© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+
+  <!-- ===================== Console ===================== -->
+  <div id="console" class="admin-shell" hidden>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar admin-topbar">
+      <div class="topbar__inner">
+        <a class="wordmark" href="#users" aria-label="fillmycheque admin, users">
+          <img class="wordmark__icon" src="/assets/icon.svg" alt="" width="24" height="24">
+          <span>fillmycheque <span class="admin-sep" aria-hidden="true">·</span> <span class="admin-tag">Admin</span></span>
+        </a>
+        <nav class="admin-nav" aria-label="Admin">
+          <a href="#users" data-nav="users">Users</a>
+          <a href="#audit" data-nav="audit">Audit log</a>
+          <a href="#profile" data-nav="profile">Profile</a>
+        </nav>
+        <span class="admin-session" id="session-left" aria-live="off"></span>
+        <span class="sr-only" id="admin-name"></span>
+        <button class="btn btn-sm" id="logout" type="button">Log out</button>
+      </div>
+    </header>
+    <div class="support-banner" id="support-banner" role="region" aria-label="Support mode" hidden></div>
+
+    <main class="wrap admin-wrap" id="main" tabindex="-1">
+      <!-- Always in the page so the one-time announcement is heard. -->
+      <div class="sr-only" id="idle-alert" role="alert"></div>
+      <div class="status idle" id="idle-warning" hidden>
+        <span class="status__icon" aria-hidden="true">⚠</span>
+        <span class="status__text"><span class="idle__text"></span>
+          <button class="btn btn-sm btn-primary idle__stay" id="stay-signed-in" type="button">Stay signed in</button></span>
+      </div>
+      <div id="console-notice" class="status-region"></div>
+
+      <!-- Users -->
+      <section id="view-users" class="view" aria-labelledby="users-title">
+        <div id="meters" class="meters" aria-label="Usage"></div>
+        <div class="card users-card">
+          <div class="row row-between users-head">
+            <h1 id="users-title" tabindex="-1">Users</h1>
+            <button class="btn btn-primary btn-sm" id="invite-btn" type="button">+ Invite by email</button>
+          </div>
+          <div id="users-status" class="status-region"></div>
+          <div class="tabs" id="users-tabs" role="tablist" aria-label="User lists"></div>
+          <div class="tab-panel" id="users-panel" role="tabpanel" tabindex="0"></div>
+        </div>
+      </section>
+
+      <!-- Support mode (built by support.js) -->
+      <section id="view-support" class="view" aria-labelledby="support-title" hidden></section>
+
+      <!-- Audit log -->
+      <section id="view-audit" class="view" aria-labelledby="audit-title" hidden>
+        <div class="card">
+          <h1 id="audit-title" tabindex="-1">Audit log</h1>
+          <p class="muted small">Every admin action and sign-in, newest first. Read-only; nothing here contains codes, passwords or cheque text.</p>
+          <div class="filters" role="group" aria-label="Filters">
+            <div class="filters__item">
+              <label class="label" for="audit-user">User</label>
+              <select class="input" id="audit-user"><option value="">All users</option></select>
+            </div>
+            <div class="filters__item">
+              <label class="label" for="audit-action">Action</label>
+              <select class="input" id="audit-action"></select>
+            </div>
+            <div class="filters__item">
+              <label class="label" for="audit-days">Time</label>
+              <select class="input" id="audit-days"></select>
+            </div>
+            <button class="btn btn-secondary btn-sm filters__clear" id="audit-clear" type="button">Clear filters</button>
+          </div>
+          <div id="audit-status" class="status-region"></div>
+          <div class="table-wrap">
+            <table class="data-table audit-table">
+              <caption class="sr-only">Audit events</caption>
+              <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">User</th><th scope="col">Template</th><th scope="col">Details</th></tr></thead>
+              <tbody id="audit-body"></tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span class="muted small" id="audit-page" aria-live="polite"></span>
+            <div class="pager__buttons">
+              <button class="btn btn-secondary btn-sm" id="audit-newer" type="button" disabled>‹ Newer</button>
+              <button class="btn btn-secondary btn-sm" id="audit-older" type="button" disabled>Older ›</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profile (the full profile page is rendered into #profile-root) -->
+      <section id="view-profile" class="view" aria-labelledby="profile-title" hidden>
+        <div id="profile-root" class="profile-root">
+          <div class="card">
+            <h1 id="profile-title" tabindex="-1">Profile</h1>
+            <p class="muted" role="status">Loading…</p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer class="app-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+  </div>
+</body>
+</html>

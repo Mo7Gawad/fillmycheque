@@ -1,0 +1,23 @@
+{
+  "name": "fillmycheque",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fill in your own pre-printed bank cheques online: date, beneficiary and amount printed exactly in place using per-user calibration templates.",
+  "author": "Mohamed Abdelgawwad <info@gawad.dev>",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node scripts/dev-server.js",
+    "test": "node --test",
+    "check": "node scripts/check.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.9.0"
+  },
+  "overrides": {
+    "zod": "4.6.7"
+  }
+}

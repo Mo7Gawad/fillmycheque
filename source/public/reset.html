@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!--
+  fillmycheque - forgot password (email, code, new password, done)
+  Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Forgot password · fillmycheque</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script type="module" src="/js/pages/reset.js"></script>
+</head>
+<body class="auth">
+  <main class="auth-main">
+
+    <!-- 1: email -->
+    <section class="card auth-card" id="step-email" aria-labelledby="email-title">
+      <span class="step-pill">1 · Email</span>
+      <h1 id="email-title" tabindex="-1">Forgot password</h1>
+      <p class="auth-lead">Enter your email and we'll send you a 6-digit code to choose a new password.</p>
+      <div id="email-status" class="status-region"></div>
+      <form id="email-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" name="email" type="email" autocomplete="username" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="email-submit" type="submit">Send code</button>
+        </div>
+      </form>
+      <p class="auth-links"><a href="/">Back to sign in</a></p>
+    </section>
+
+    <!-- 2: the emailed code -->
+    <section class="card auth-card" id="step-code" aria-labelledby="code-title" hidden>
+      <span class="step-pill">2 · Code</span>
+      <h1 id="code-title" tabindex="-1">Check your email</h1>
+      <div class="status status--info" role="status" id="code-sent">
+        <span class="status__icon" aria-hidden="true">ℹ</span>
+        <span class="status__text">If an account exists for <strong data-role="sent-to">this email</strong>, we sent a 6-digit code.</span>
+      </div>
+      <div data-role="status" class="status-region"></div>
+      <form data-role="form" method="post" novalidate>
+        <div data-role="otp"></div>
+        <p class="timer" data-role="timer"></p>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" data-role="verify" type="submit">Verify</button>
+          <button class="btn btn-primary btn-block" data-role="newcode" type="button" hidden>Send a new code</button>
+        </div>
+      </form>
+      <div class="auth-secondary">
+        <button class="btn btn-secondary btn-sm" data-role="resend" type="button" disabled>Resend code</button>
+        <button class="btn-link" data-role="restart" type="button">Use a different email</button>
+      </div>
+    </section>
+
+    <!-- 3: new password -->
+    <section class="card auth-card" id="step-password" aria-labelledby="password-title" hidden>
+      <span class="step-pill">3 · New password</span>
+      <h1 id="password-title" tabindex="-1">Choose a new password</h1>
+      <p class="auth-lead">Saving signs you out on your other devices.</p>
+      <div id="password-status" class="status-region"></div>
+      <form id="password-form" method="post" novalidate>
+        <input type="email" id="password-username" name="username" autocomplete="username" hidden>
+        <div id="new-password-slot"></div>
+        <div id="confirm-password-slot"></div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="password-submit" type="submit">Save new password</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- 4: done -->
+    <section class="card auth-card auth-done" id="step-done" aria-labelledby="done-title" hidden>
+      <span class="step-pill">4 · Done</span>
+      <div class="done-icon" aria-hidden="true">✓</div>
+      <h1 id="done-title" tabindex="-1">Password changed</h1>
+      <div class="status status--ok" role="status">
+        <span class="status__icon" aria-hidden="true">✓</span>
+        <span class="status__text">Other devices were signed out. We emailed you a confirmation.</span>
+      </div>
+      <div class="auth-actions">
+        <a class="btn btn-primary btn-block" href="/app">Continue to fillmycheque</a>
+      </div>
+    </section>
+
+  </main>
+  <footer class="auth-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+</body>
+</html>

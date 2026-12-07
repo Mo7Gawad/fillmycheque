@@ -1,0 +1,96 @@
+/*
+ * fillmycheque - print rules: only the cheque prints, on A4 portrait, exactly as the offline tool
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  /* Hide everything except the preview (and the elements that contain it). */
+  body > *:not(main),
+  main.wrap > *:not(#view-main),
+  #view-main > *:not(.preview),
+  .dialog {
+    display: none !important;
+  }
+
+  /* Printing from another view (browser print command) still prints the
+     cheque: the main view is shown and everything but the preview hidden. */
+  #view-main[hidden] {
+    display: block !important;
+  }
+
+  main.wrap {
+    padding: 0;
+    max-width: none;
+    margin: 0;
+  }
+
+  .preview {
+    border: 0;
+    padding: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+
+  .sheet-fit {
+    width: auto;
+    height: auto;
+  }
+
+  /* The sheet becomes the A4 page, fixed at the paper's corner. */
+  #sheet,
+  .sheet-fit #sheet {
+    width: 210mm;
+    height: 297mm;
+    margin: 0;
+    overflow: hidden;
+    transform: none;
+  }
+
+  /* No cheque image and no photo on paper; the cheque sits at the calibrated offset. */
+  #cheque,
+  #cheque.has-photo {
+    background: none !important;
+    box-shadow: none;
+    left: var(--cx) !important;
+    top: var(--cy) !important;
+  }
+
+  body.guide #cheque {
+    outline: 0.25mm dashed #000;
+  }
+
+  html,
+  body {
+    width: 210mm;
+    height: 297mm;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  #sheet {
+    position: fixed !important;
+    left: 0;
+    top: 0;
+  }
+
+  body.guide .cal {
+    display: block;
+  }
+
+  .f.ghost {
+    display: none;
+  }
+
+  .f.hl {
+    outline: none;
+  }
+}

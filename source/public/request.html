@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<!--
+  fillmycheque - request access
+  Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Request access · fillmycheque</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/auth.css">
+  <script type="module" src="/js/pages/request.js"></script>
+</head>
+<body class="auth">
+  <main class="auth-main">
+
+    <section class="card auth-card" id="request-step" aria-labelledby="request-title">
+      <h1 id="request-title" tabindex="-1">Request access</h1>
+      <p class="auth-lead">The owner approves each person by hand.</p>
+      <div id="request-status" class="status-region"></div>
+      <form id="request-form" method="post" novalidate>
+        <div class="field">
+          <label class="label" for="email">Email</label>
+          <input class="input" id="email" name="email" type="email" autocomplete="email" autocapitalize="none"
+                 spellcheck="false" maxlength="254" required>
+        </div>
+        <div class="field">
+          <label class="label" for="name">Your name</label>
+          <input class="input" id="name" name="name" type="text" autocomplete="name" maxlength="60" required>
+        </div>
+        <div class="field">
+          <label class="label" for="note">Short note for the admin <span class="optional">(optional)</span></label>
+          <textarea class="input" id="note" name="note" rows="3" maxlength="140" aria-describedby="note-count"></textarea>
+          <p class="hint counter" id="note-count">0 / 140</p>
+        </div>
+        <div class="auth-actions">
+          <button class="btn btn-primary btn-block" id="request-submit" type="submit">Send request</button>
+        </div>
+      </form>
+      <p class="auth-links"><a href="/">Back to sign in</a></p>
+    </section>
+
+    <section class="card auth-card auth-done" id="request-done" aria-labelledby="done-title" hidden>
+      <div class="done-icon" aria-hidden="true">✓</div>
+      <h1 id="done-title" tabindex="-1">Your request was sent to the admin</h1>
+      <p>If it's approved, you'll get an email at <strong id="done-email"></strong> with a link to set up your password.</p>
+      <p class="muted">Usually within a day. No need to send it again.</p>
+      <div class="auth-actions">
+        <a class="btn btn-secondary btn-block" href="/">Back to sign in</a>
+      </div>
+    </section>
+
+  </main>
+  <footer class="auth-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+</body>
+</html>

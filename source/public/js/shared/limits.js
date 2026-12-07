@@ -1,0 +1,116 @@
+/*
+ * fillmycheque - shared limits and timings (used by the browser and the server)
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/**
+ * Every numeric cap and timing in one place, so the pages and the API always
+ * agree. Times are in milliseconds unless the name says otherwise.
+ */
+export const LIMITS = Object.freeze({
+  // Accounts and input sizes
+  maxPendingRequests: 20,
+  defaultMaxUsers: 50,
+  maxTemplatesPerUser: 20,
+  photoMaxBytes: 409600,
+  photoBodyLimit: 600 * 1024,
+  jsonBodyLimit: 64 * 1024,
+  nameMax: 60,
+  templateNameMax: 60,
+  requestNoteMax: 140,
+  supportNoteMax: 200,
+  emailMin: 3,
+  emailMax: 254,
+  passwordMin: 10,
+  passwordMax: 128,
+  gmailReserve: 10,
+  blobWriteLimit: 2000,
+
+  // Template geometry (mm, pt). Stored positions are measured from the
+  // scan's top-left; the editor shows them plus the scan's offset on the
+  // 195 x 95 mm cheque (V1 SCAN_DX / SCAN_DY).
+  scanDx: 3.45,
+  scanDy: 0.15,
+  fieldXMin: -20,
+  fieldXMax: 215,
+  fieldYMin: -20,
+  fieldYMax: 115,
+  ptMin: 6,
+  ptMax: 16,
+  nudgeMax: 20,
+
+  // Email codes
+  codeLength: 6,
+  codeTtl: 5 * MINUTE,
+  codeTtlSeconds: 300,
+  codeMaxTries: 5,
+  resendWait: MINUTE,
+  resendWaitSeconds: 60,
+  codesPer15Min: 3,
+  codesPerDay: 10,
+  // Setup and reset codes can be asked for with only an email address, so
+  // they have their own small budget per account and a shared daily cap
+  // that keeps most of the mail quota for sign-in codes.
+  unauthCodesPerDay: 3,
+  unauthCodesGlobalPerDay: 30,
+
+  // Lockout
+  lockWindow: 15 * MINUTE,
+  lockWindowFails: 5,
+  pauseFor: 15 * MINUTE,
+  lockDay: DAY,
+  lockDayFails: 15,
+  lockFor: HOUR,
+  lockWarnEvery: DAY,
+  lockWriteBudgetShare: 0.8,
+
+  // Sessions and cookies
+  userSessionTtl: 7 * DAY,
+  flowTtl: 10 * MINUTE,
+  adminSessionTtl: 4 * HOUR,
+  adminIdleTtl: 30 * MINUTE,
+  adminStepTtl: 5 * MINUTE,
+  adminSetupStepTtl: 15 * MINUTE,
+  adminResetStepTtl: 10 * MINUTE,
+  totpPendingTtl: 15 * MINUTE,
+  stepUpFreshFor: 10 * MINUTE,
+  maxSessions: 10,
+  recentSessionsShown: 5,
+
+  // Recovery codes, retention
+  recoveryCodeCount: 10,
+  activityMax: 100,
+  prevKeptFor: 30 * DAY,
+  pendingPurgeAfter: 30 * DAY,
+  auditKeptFor: 400 * DAY,
+  auditPageSize: 20,
+
+  // Per-IP limiter (requests per minute)
+  ipAuthPerMinute: 20,
+  ipDefaultPerMinute: 120,
+
+  // Template and photo writes: per-user limiter, and the share of the
+  // monthly write budget they may use (the rest is kept for sign-in and
+  // session writes).
+  userWritesPerMinute: 20,
+  userWritesPerDay: 300,
+  contentWriteBudgetShare: 0.7,
+  // One account may use at most the content share divided by this many
+  // accounts in a month (storage writes, not requests), so a single
+  // account can never pause saving for everyone.
+  contentShareAccounts: 5,
+  // The admin's support-mode writes have their own monthly share (this part
+  // of the content share), separate from the users' shares, so support work
+  // never uses up one user's allowance or the other way round.
+  adminContentShare: 0.4,
+  // The page warns when an account has used this part of its monthly
+  // allowance.
+  allowanceWarnAt: 0.8,
+  // Signed-in reads per account (per instance).
+  userReadsPerMinute: 60,
+  userReadsPerDay: 3000
+});

@@ -1,0 +1,1341 @@
+/*
+ * fillmycheque - main app layout: header, template bar, cheque form, preview, positions and photo
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+/* ---------- Page ---------- */
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.wrap {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 18px 22px 28px;
+}
+
+.wrap:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: -60px;
+  z-index: 50;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.skip-link:focus {
+  top: 8px;
+}
+
+.app-footer {
+  padding: 14px 22px 22px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* ---------- Header bar ---------- */
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar__inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 1060px;
+  margin: 0 auto;
+  padding: 8px 22px;
+  min-height: 56px;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 17px;
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.wordmark:hover {
+  color: var(--accent-hover);
+}
+
+.wordmark__icon {
+  width: 24px;
+  height: 24px;
+}
+
+.topbar__email {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 40ch;
+}
+
+.menu {
+  position: relative;
+}
+
+.topbar__email:empty + .menu,
+.menu:first-child {
+  margin-left: auto;
+}
+
+.menu__button {
+  min-width: 44px;
+}
+
+.menu__button[aria-expanded="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+.menu__list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 230px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+}
+
+.menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu__item:hover,
+.menu__item:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.menu__email {
+  margin: 4px 10px 6px;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.menu__sep {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 6px 4px;
+}
+
+/* ---------- Banners ---------- */
+.banners .banner {
+  align-items: center;
+  margin: 0 0 12px;
+}
+
+.banner__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+/* ---------- Template bar ---------- */
+.tplbar {
+  padding: 12px 16px;
+}
+
+.tplbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.tplbar__label {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+
+.tplbar select.tplbar__select {
+  width: 260px;
+  min-height: 38px;
+  padding: 6px 10px;
+}
+
+.tplbar__badge {
+  white-space: normal;
+}
+
+.tplbar__saved {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--success-ink);
+}
+
+.tplbar__saved.is-warn {
+  color: var(--warning-ink);
+}
+
+.tplbar__saved:empty {
+  display: none;
+}
+
+.tplbar__loading-text {
+  margin: 0;
+}
+
+.tplbar__skel-a {
+  width: 55%;
+}
+
+.tplbar__skel-b {
+  width: 80%;
+}
+
+.tplbar__empty p {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+.tplbar__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.tplbar__error .status-region {
+  flex: 1 1 260px;
+}
+
+#tpl-msg .status {
+  margin: 10px 0 0;
+}
+
+/* ---------- Cheque form ---------- */
+.form-card {
+  margin-top: 12px;
+  padding: 16px;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: 170px 1fr 190px;
+  gap: 14px;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.words {
+  grid-column: 1 / -1;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.words b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.wrow {
+  grid-column: 1 / -1;
+  font-size: 13.5px;
+}
+
+.wtick {
+  display: inline-flex;
+  margin: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.wedit {
+  position: relative;
+  margin-top: 6px;
+}
+
+.wedit .input {
+  padding-right: 56px;
+}
+
+.wedit .input.dirty {
+  border-color: #d08a00;
+  box-shadow: 0 0 0 2px #f6dca6;
+}
+
+.wedit button {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 44px;
+  min-height: 34px;
+  padding: 3px 12px;
+  font-size: 16px;
+  line-height: 1.3;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-sm);
+  background: var(--success);
+  color: #fff;
+  cursor: pointer;
+}
+
+.wedit button:disabled {
+  background: #c9d3cc;
+  border-color: #c9d3cc;
+  color: #4a5059;
+  cursor: default;
+}
+
+.wnote {
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.wnote.warn {
+  color: var(--warning-ink);
+}
+
+/* Why a typed position or shift was not used (filled by positions.js). */
+.pos-note {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--warning-ink);
+}
+
+.pos-note:empty {
+  display: none;
+}
+
+.msg {
+  grid-column: 1 / -1;
+  color: var(--danger-ink);
+  font-size: 13px;
+}
+
+.msg:empty {
+  display: none;
+}
+
+.privacy {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---------- Print buttons ---------- */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+/* ---------- Preview (sizes in mm, as printed) ---------- */
+.preview {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px;
+  overflow: hidden;
+}
+
+.sheet-fit {
+  margin: 0 auto;
+}
+
+#sheet {
+  position: relative;
+  width: 195mm;
+  height: 95mm;
+  margin: 0;
+  background: #fff;
+}
+
+/* Standard cheque image: the 188.1 x 94.7 mm scan placed on the 195 x 95 mm cheque. */
+#cheque {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 195mm;
+  height: 95mm;
+  background: url("/assets/cheque-enbd.jpg") no-repeat 3.45mm 0.15mm / 188.1mm 94.7mm;
+  background-color: #f3f6f7;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+/* The user's own photo covers the whole cheque. Never printed (see print.css). */
+#cheque.has-photo {
+  background: var(--photo) no-repeat 0 0 / 195mm 95mm;
+  background-color: #f3f6f7;
+}
+
+.f {
+  position: absolute;
+  white-space: nowrap;
+  font-family: Arial, Helvetica, sans-serif;
+  font-weight: 700;
+  color: #000;
+  line-height: 1;
+}
+
+.f.ghost {
+  color: #9aa3ad;
+}
+
+.f.hl {
+  outline: 1px dashed #0b5cad;
+  outline-offset: 1px;
+}
+
+.cal {
+  display: none;
+  position: absolute;
+  width: 8mm;
+  height: 8mm;
+  font: 7pt Arial;
+  color: #000;
+}
+
+.cal i {
+  position: absolute;
+  background: #000;
+}
+
+.cal .cal__h {
+  left: 0;
+  top: 3.9mm;
+  width: 8mm;
+  height: 0.2mm;
+}
+
+.cal .cal__v {
+  left: 3.9mm;
+  top: 0;
+  width: 0.2mm;
+  height: 8mm;
+}
+
+.cal__label {
+  position: absolute;
+  left: 9mm;
+  top: 2.5mm;
+  white-space: nowrap;
+}
+
+.mark {
+  display: none;
+  position: absolute;
+  width: 6mm;
+  height: 6mm;
+  border-color: #000;
+  border-style: solid;
+}
+
+.mark--tl {
+  border-width: 0 0.3mm 0.3mm 0;
+}
+
+.mark--tr {
+  border-width: 0 0 0.3mm 0.3mm;
+}
+
+.mark--bl {
+  border-width: 0.3mm 0.3mm 0 0;
+}
+
+.mark--br {
+  border-width: 0.3mm 0 0 0.3mm;
+}
+
+@media screen {
+  /* Phones: the 195 mm cheque is scaled to the screen width (--s is set by the page). */
+  .sheet-fit {
+    width: calc(195mm * var(--s, 1));
+    height: calc(95mm * var(--s, 1));
+  }
+
+  .sheet-fit #sheet {
+    transform: scale(var(--s, 1));
+    transform-origin: 0 0;
+  }
+}
+
+/* ---------- Positions and photo cards ---------- */
+.app-grid {
+  display: grid;
+  /* minmax(0, ...) so a long template name cannot widen the columns. */
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+  align-items: start;
+}
+
+.pos,
+.photo-card {
+  padding: 14px 16px;
+  font-size: 13.5px;
+}
+
+.posHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.pos__title,
+.photo-card__title,
+.how__title {
+  font-size: 15px;
+  margin: 0;
+}
+
+.lock {
+  margin: 0 0 0 auto;
+  color: var(--ink);
+  font-size: 13.5px;
+  min-height: 32px;
+}
+
+.pos__help {
+  margin: 6px 0 0;
+}
+
+.pos-table-wrap {
+  overflow-x: auto;
+}
+
+.pos-table {
+  border-collapse: collapse;
+  margin-top: 10px;
+}
+
+.pos-table td,
+.pos-table th {
+  white-space: nowrap;
+  padding: 4px 10px 4px 0;
+  text-align: left;
+  font-weight: normal;
+  vertical-align: middle;
+}
+
+.pos-table th {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.input.input-num {
+  display: inline-block;
+  width: 80px;
+  min-height: 34px;
+  padding: 5px 7px;
+  font-size: 14px;
+}
+
+.pos-table td input.input-num[id$="_pt"] {
+  width: 64px;
+}
+
+.pos-table td input[id$="_pt"]::placeholder {
+  color: #1b1f24;
+  opacity: 0.75;
+}
+
+.ptMode {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* "(changed)" marks a position that differs from the saved template. */
+tr.changed .pos-name::after,
+.pos-card.changed .pos-name::after {
+  content: " (changed)";
+  color: var(--warning-ink);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.posFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+}
+
+/* "Save to <template name>" wraps instead of running past the card. */
+.posFoot .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.shift {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.shift summary {
+  cursor: pointer;
+  color: var(--ink);
+  min-height: 32px;
+  display: list-item;
+}
+
+.nudge {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+
+/* Label above its input; the inputs line up even when a label wraps. */
+.nudge__pair {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.nudge .badge {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.nudge .label {
+  margin: 0;
+}
+
+/* Phone cards with steppers */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.chip {
+  min-height: var(--tap);
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 22px;
+  background: var(--surface);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.pos-showall {
+  margin: 4px 0;
+}
+
+.pos-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.pos-card.is-collapsed {
+  display: none;
+}
+
+.pos-card__head {
+  font-size: 14px;
+}
+
+.stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.stepper-row__label {
+  color: var(--muted);
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.stepper__btn {
+  min-width: 48px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.stepper__value {
+  min-width: 92px;
+  padding: 0 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-card__note {
+  margin: 8px 0 0;
+}
+
+.pos-card__auto {
+  margin-top: 6px;
+}
+
+/* Photo card */
+.photo-drop {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.photo-drop p {
+  margin: 8px 0 0;
+}
+
+.photo-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.photo-file:focus-visible + .photo-pick {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.photo-pick.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+#photo-remove {
+  margin-top: 4px;
+}
+
+.swrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.swrow__label {
+  font-size: 13.5px;
+}
+
+.swrow__text {
+  margin: 2px 0 0;
+}
+
+/* ---------- How to print ---------- */
+.how {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.how ol {
+  margin: 6px 0 8px 18px;
+  padding: 0;
+}
+
+.how b {
+  color: var(--ink);
+}
+
+/* ---------- My templates ---------- */
+.list-head {
+  margin-bottom: 6px;
+}
+
+.list-title {
+  font-size: 18px;
+  margin: 0;
+}
+
+.list-title:focus {
+  outline: none;
+}
+
+.tpl-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.tpl-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tpl-item:first-child {
+  border-top: 0;
+}
+
+.tpl-item__main {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tpl-item__meta {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.tpl-item__meta .badge {
+  white-space: normal;
+}
+
+.tpl-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.list-back {
+  margin: 12px 0 0;
+  font-size: 13.5px;
+}
+
+.field-error {
+  margin: 6px 0 0;
+  color: var(--danger-ink);
+  font-size: 13px;
+}
+
+.dialog .label {
+  margin-top: 4px;
+}
+
+/* ---------- Tablets ---------- */
+@media (max-width: 900px) {
+  .app-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Phones (mockup 11.9) ---------- */
+@media (max-width: 639.98px) {
+  .wrap {
+    padding: 12px 12px 96px;
+  }
+
+  .topbar__inner {
+    padding: 6px 12px;
+  }
+
+  .menu {
+    margin-left: auto;
+  }
+
+  .form {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .tick {
+    min-height: var(--tap);
+    margin-top: 2px;
+    font-size: 14px;
+  }
+
+  .tick input {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tplbar__row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tplbar select.tplbar__select {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .tplbar__saved {
+    margin-left: 0;
+  }
+
+  .banners .banner {
+    flex-wrap: wrap;
+  }
+
+  /* Icon and words stay on one line; the buttons go below the words. */
+  .banners .banner .status__text {
+    flex: 1 1 0;
+  }
+
+  .banners .banner .banner__actions {
+    flex-basis: 100%;
+    padding-left: calc(1.1em + 8px);
+  }
+
+  .phone-note {
+    margin: 12px 0 0;
+  }
+
+  /* Print buttons pinned to the bottom, within thumb reach. */
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    margin: 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 14px rgba(0, 0, 0, 0.08);
+    flex-wrap: nowrap;
+  }
+
+  .actions .btn {
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+
+  .preview {
+    margin-top: 12px;
+    padding: 8px;
+  }
+
+  .lock {
+    margin-left: 0;
+    min-height: var(--tap);
+  }
+
+  .posFoot .btn {
+    flex: 1 1 100%;
+    min-height: 48px;
+  }
+
+  .input.input-num {
+    width: 110px;
+    min-height: 44px;
+  }
+
+  .tpl-item__actions {
+    width: 100%;
+  }
+
+  .tpl-item__actions .btn {
+    flex: 1 1 auto;
+  }
+
+  .menu__item {
+    font-size: 15px;
+  }
+
+  .wedit button {
+    min-height: var(--tap);
+  }
+
+  .wedit .input {
+    min-height: calc(var(--tap) + 6px);
+  }
+}
+
+/* ---------- Profile and settings (mockups 11.11 and 11.15; also used by the admin profile) ---------- */
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pf-title {
+  margin: 0;
+}
+
+.pf-title:focus,
+.pf-card__title:focus {
+  outline: none;
+}
+
+.pf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.pf-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pf-card__title {
+  font-size: 16px;
+  margin: 0 0 10px;
+}
+
+.pf-card__note {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.pf-name__row {
+  display: flex;
+  gap: 8px;
+}
+
+.pf-name__row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pf-inline-status .status {
+  margin-top: 8px;
+}
+
+.pf-ro__box {
+  position: relative;
+}
+
+.pf-ro__lock {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+}
+
+.input.pf-ro__input {
+  padding-left: 34px;
+  background: var(--surface-sunken);
+  border-color: var(--line);
+  color: var(--neutral-ink);
+}
+
+.pf-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+
+.pf-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.pf-list__item {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pf-list__item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.pf-list__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pf-list__time {
+  flex: 0 0 auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.pf-list__sub {
+  display: block;
+  margin-top: 2px;
+}
+
+.pf-swrow:first-of-type {
+  margin-top: 0;
+}
+
+.pf-swrow + .pf-swrow {
+  margin-top: 12px;
+}
+
+.pf-swrow__text {
+  max-width: 46ch;
+}
+
+.pf-activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.pf-activity__item {
+  display: flex;
+  gap: 4px 14px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+
+.pf-activity__item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.pf-activity__time {
+  flex: 0 0 112px;
+  white-space: nowrap;
+}
+
+.pf-activity__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pf-activity__detail {
+  display: block;
+  margin-top: 2px;
+}
+
+.pf-revert {
+  font-weight: 600;
+}
+
+.pf-danger {
+  border-color: var(--danger-line);
+}
+
+.pf-danger .pf-actions {
+  margin-top: 0;
+}
+
+.pf-pw-done .btn {
+  margin-top: 10px;
+}
+
+.pf-resend-row {
+  margin: 8px 0 0;
+}
+
+.pf-otp {
+  margin-top: 10px;
+}
+
+.pf-delete-input {
+  margin-top: 2px;
+}
+
+.dialog.dialog--wide {
+  width: min(560px, calc(100vw - 24px));
+}
+
+.pf-rows {
+  padding: 0 14px;
+}
+
+.pf-rows__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pf-rows__item:first-child {
+  border-top: 0;
+}
+
+.pf-rows__item:hover {
+  color: var(--accent);
+}
+
+.pf-rows__label {
+  flex: 1 1 auto;
+}
+
+.pf-rows__chev {
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.pf-back {
+  align-self: flex-start;
+  min-height: var(--tap);
+  align-items: center;
+  font-weight: 600;
+}
+
+/* ---------- Profile on phones: one column, sections become tappable rows ---------- */
+@media (max-width: 639.98px) {
+  .pf-grid,
+  .pf-col {
+    display: contents;
+  }
+
+  .profile > *,
+  .pf-col > * {
+    order: 6;
+  }
+
+  .profile > .pf-back {
+    order: 0;
+    display: inline-flex;
+  }
+
+  .profile > .pf-title {
+    order: 1;
+  }
+
+  .profile > #pf-page-status {
+    order: 2;
+  }
+
+  #pf-profile {
+    order: 3;
+  }
+
+  .profile > .pf-rows {
+    order: 4;
+  }
+
+  #pf-perms {
+    order: 5;
+  }
+
+  .profile > .pf-phone-logout {
+    order: 7;
+  }
+
+  .profile > .pf-danger {
+    order: 8;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .pf-danger__btn {
+    width: 100%;
+  }
+
+  .pf-phone-off {
+    display: none !important;
+  }
+
+  #pf-signins .pf-actions .btn,
+  #pa-signins .pf-actions .btn,
+  .pf-pw .pf-actions .btn {
+    width: 100%;
+  }
+
+  /* Kept on phones: the permission choices need their explanation. */
+  .pf-swrow__text {
+    font-size: 12.5px;
+  }
+
+  /* Revert sits on its own line so its 44 px tap target does not stretch
+     the line above it. */
+  .pf-activity .pf-revert {
+    display: flex;
+    margin-top: 4px;
+  }
+
+  .pf-activity__item {
+    flex-direction: column;
+  }
+
+  .pf-activity__time {
+    flex: 0 0 auto;
+  }
+
+  .pf-name__row .btn {
+    min-width: 72px;
+  }
+
+  .pf-list__item .btn {
+    flex: 0 0 auto;
+  }
+}

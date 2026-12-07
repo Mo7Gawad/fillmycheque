@@ -1,0 +1,397 @@
+/*
+ * fillmycheque - sign-in, request access, set up and reset page layout
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+/* ---------- Page and card ---------- */
+.auth {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.auth-main {
+  flex: 1 0 auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 8vh 16px 24px;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 20px 22px 18px;
+  /* Long email addresses must wrap inside the card on small screens. */
+  overflow-wrap: anywhere;
+}
+
+.auth-card h1 {
+  font-size: 20px;
+  margin: 0 0 4px;
+}
+
+.auth-card h1:focus {
+  outline: none;
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.auth-brand--center {
+  justify-content: center;
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.auth-brand__icon {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+}
+
+.auth-lead {
+  color: var(--muted);
+  font-size: 13.5px;
+  margin: 0;
+}
+
+.auth-actions {
+  margin-top: 16px;
+}
+
+.auth-actions > * + * {
+  margin-top: 8px;
+}
+
+.auth-secondary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-links {
+  margin: 14px 0 0;
+  font-size: 14px;
+}
+
+.auth-privacy {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.auth-footer {
+  flex: 0 0 auto;
+  padding: 12px 16px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---------- Step indicator ---------- */
+.step-pill {
+  display: block;
+  width: fit-content;
+  margin: 0 0 8px;
+  padding: 1px 10px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* ---------- Six-box code input ---------- */
+.otp-field {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.otp-field legend {
+  padding: 0;
+}
+
+.otp {
+  display: flex;
+  gap: 7px;
+  margin: 2px 0 0;
+}
+
+.otp__box {
+  width: 46px;
+  height: 54px;
+  min-width: 0;
+  flex: 0 1 46px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+  font: 600 22px var(--font-mono);
+  color: var(--ink);
+  caret-color: var(--accent);
+}
+
+/* A small gap after the third box makes the code easier to read. */
+.otp__box:nth-child(3) {
+  margin-right: 6px;
+}
+
+.otp__box:focus {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px var(--focus-halo);
+}
+
+.otp--error .otp__box {
+  border-color: var(--danger);
+  background: #fff8f8;
+}
+
+.otp__box:disabled {
+  background: #f1f2f4;
+  border-color: var(--line);
+  color: #8a929c;
+}
+
+.timer {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.timer b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.timer.is-expired b {
+  color: var(--warning-ink);
+}
+
+/* ---------- Password field ---------- */
+.pw {
+  position: relative;
+}
+
+.pw .input {
+  padding-right: 78px;
+}
+
+.pw-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  min-width: var(--tap);
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pw-toggle:hover {
+  background: var(--accent-soft);
+}
+
+.pw-toggle:focus-visible {
+  outline-offset: -1px;
+}
+
+/* ---------- Strength bar ---------- */
+.strength {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.strength__bar {
+  flex: 1 1 0;
+  height: 6px;
+  border-radius: 3px;
+  background: #e0e3e7;
+}
+
+.strength__bar.is-on {
+  background: var(--success);
+}
+
+.strength__bar.is-low {
+  background: var(--danger);
+}
+
+.strength__label {
+  min-width: 112px;
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.strength__label.is-low {
+  color: var(--danger-ink);
+}
+
+.strength__label.is-good {
+  color: var(--success-ink);
+}
+
+/* ---------- Password rules checklist ---------- */
+.rules {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12.5px;
+}
+
+.rules li {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0;
+  color: var(--muted);
+}
+
+.rules__icon {
+  flex: 0 0 auto;
+  width: 1em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.rules li.is-met {
+  color: var(--success-ink);
+}
+
+.rules li.is-unmet {
+  color: var(--danger-ink);
+}
+
+.match {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+}
+
+.match.is-met {
+  color: var(--success-ink);
+}
+
+.match.is-unmet {
+  color: var(--danger-ink);
+}
+
+/* ---------- Done / confirmation screens ---------- */
+.auth-done {
+  text-align: center;
+}
+
+.auth-done .status {
+  text-align: left;
+}
+
+.auth-done .step-pill {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.done-icon {
+  width: 48px;
+  height: 48px;
+  margin: 6px auto 10px;
+  border-radius: 50%;
+  background: var(--success-soft);
+  color: var(--success-ink);
+  font-size: 26px;
+  line-height: 48px;
+  text-align: center;
+}
+
+.auth-done p {
+  font-size: 14px;
+}
+
+.auth-done .muted {
+  font-size: 13px;
+}
+
+/* ---------- Phones: the card becomes the screen ---------- */
+@media (max-width: 639.98px) {
+  .auth {
+    background: var(--surface);
+  }
+
+  .auth-main {
+    padding: 12px 0 8px;
+  }
+
+  .auth-card {
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    padding: 12px 16px 16px;
+  }
+
+  .otp {
+    gap: 6px;
+  }
+
+  .otp__box {
+    height: 56px;
+  }
+
+  .pw-toggle {
+    min-height: var(--tap);
+    font-size: 14px;
+  }
+
+  .auth-secondary {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-content: stretch;
+    gap: 8px;
+  }
+
+  .auth-secondary .btn,
+  .auth-secondary .btn-link {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .auth-secondary .btn-link {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    min-height: 48px;
+    padding: 6px 12px;
+    text-align: center;
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 15px;
+  }
+
+  .auth-links {
+    font-size: 15px;
+  }
+
+  .auth-links a {
+    display: inline-block;
+    padding: 10px 0;
+  }
+}

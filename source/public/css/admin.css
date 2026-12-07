@@ -1,0 +1,987 @@
+/*
+ * fillmycheque - admin pages: amber admin chrome, support banner, meters, tables, setup and print
+ * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+ */
+
+/* ---------- Shared admin chrome ---------- */
+.is-booting #signin-area,
+.is-booting #console {
+  display: none;
+}
+
+.admin-tag {
+  display: inline-block;
+  padding: 0 8px;
+  border: 1px solid var(--warning-line);
+  border-radius: 20px;
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.6;
+  vertical-align: middle;
+}
+
+.admin-sep {
+  color: var(--muted);
+}
+
+.admin-card {
+  border-top: 3px solid var(--warning);
+}
+
+.admin-secondary {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.admin-session-note {
+  margin: 12px 0 0;
+}
+
+.input-code {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.btn-success {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn-success:hover {
+  background: var(--success-ink);
+  border-color: var(--success-ink);
+  color: #fff;
+}
+
+.dialog--form .field {
+  margin-top: 10px;
+}
+
+.dialog--form .status-region {
+  margin-top: 10px;
+}
+
+.stepup__otp {
+  margin-top: 10px;
+}
+
+/* ---------- Console top bar ---------- */
+.admin-topbar {
+  border-top: 3px solid var(--warning);
+}
+
+.admin-nav {
+  display: flex;
+  gap: 4px;
+  margin-left: 8px;
+}
+
+.admin-topbar .wordmark,
+.admin-nav a {
+  white-space: nowrap;
+}
+
+.admin-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.admin-nav a:hover {
+  background: var(--surface-sunken);
+  color: var(--ink);
+}
+
+.admin-nav a[aria-current="page"] {
+  background: var(--warning-soft);
+  color: var(--warning-ink);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--warning);
+}
+
+.admin-session {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.admin-wrap,
+.admin-topbar .topbar__inner {
+  max-width: 1180px;
+}
+
+.admin-wrap > .status-region,
+.admin-wrap > .status {
+  margin-bottom: 12px;
+}
+
+.idle .status__text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* ---------- Support mode banner ---------- */
+.support-banner {
+  background: var(--danger);
+  color: #fff;
+}
+
+.support-banner__inner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 8px 22px;
+  font-size: 14px;
+}
+
+.support-banner__dot {
+  font-size: 12px;
+}
+
+.support-banner__text {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.support-banner__exit {
+  flex: 0 0 auto;
+  background: #fff;
+  border-color: #fff;
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.support-banner__exit:hover {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.support-banner .support-banner__exit:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+/* ---------- Usage meters ---------- */
+.meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.meter {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.meter__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.meter__label {
+  font-weight: 600;
+}
+
+.meter__value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.meter__bar {
+  height: 8px;
+  margin: 8px 0 6px;
+  border-radius: 4px;
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.meter__fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+
+.meter__note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.meter--warn,
+.meter--full {
+  border-color: var(--warning-line);
+  background: var(--warning-soft);
+}
+
+.meter--warn .meter__value,
+.meter--full .meter__value {
+  color: var(--warning-ink);
+}
+
+.meter--warn .meter__fill {
+  background: var(--warning);
+}
+
+.meter--full .meter__fill {
+  background: var(--danger);
+}
+
+.meter--full .meter__value {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+/* ---------- Users ---------- */
+.users-head {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.users-head h1 {
+  margin: 0;
+}
+
+.users-head h1:focus,
+.view h1:focus {
+  outline: none;
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+  margin: 8px 0 0;
+}
+
+.tab {
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--warning);
+}
+
+.tab-panel {
+  padding-top: 10px;
+}
+
+.tab-panel:focus-visible {
+  outline: 3px solid var(--focus-halo);
+}
+
+.empty {
+  padding: 14px 4px;
+}
+
+/* ---------- Tables (stacked cards on phones) ---------- */
+.table-wrap {
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.data-table th {
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #eceef1;
+  vertical-align: top;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cell-email {
+  overflow-wrap: break-word;
+}
+
+.cell-note {
+  display: inline-block;
+  max-width: 280px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.cell-detail {
+  overflow-wrap: anywhere;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.perm {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.perm--on {
+  color: var(--success-ink);
+}
+
+.perm--off {
+  color: var(--muted);
+}
+
+/* ---------- Support mode ---------- */
+.support-empty {
+  max-width: 560px;
+}
+
+.support-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.support-side,
+.support-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Grid items may not grow past the column: wide tables scroll inside. */
+.support-side > *,
+.support-main > * {
+  min-width: 0;
+}
+
+.support-side__title {
+  font-size: 15px;
+}
+
+.support-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.support-list li + li {
+  margin-top: 4px;
+}
+
+.support-list__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: var(--tap);
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.support-list__item:hover {
+  background: var(--surface-sunken);
+}
+
+.support-list__item.is-current {
+  border-color: var(--line);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.support-list__name {
+  overflow-wrap: anywhere;
+}
+
+.perm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.perm-list li {
+  padding: 4px 0;
+}
+
+.support-main .preview {
+  padding: 12px;
+}
+
+.support-photo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.support-pos td,
+.support-pos th {
+  padding: 4px 6px;
+}
+
+.support-pos th[scope="row"] {
+  text-align: left;
+  font-weight: 500;
+  font-size: 13.5px;
+}
+
+.support-pos .input-num {
+  width: 90px;
+}
+
+.support-pos .input-num[readonly],
+.support-nudge .input-num[readonly] {
+  background: var(--surface-sunken);
+  color: var(--muted);
+}
+
+.support-pos [aria-invalid="true"],
+.support-nudge [aria-invalid="true"],
+.note-input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.support-nudge {
+  display: grid;
+  grid-template-columns: max-content 100px;
+  justify-content: start;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+}
+
+.changes {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.changes--on {
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+
+.radio-group {
+  border: 0;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.radio {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.radio + .radio {
+  margin-top: 6px;
+}
+
+.radio input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.radio:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.radio__hint {
+  display: block;
+}
+
+.confirm-tick {
+  margin-top: 10px;
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.note-input {
+  width: 100%;
+  min-height: 60px;
+  resize: vertical;
+}
+
+.counter.is-over {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.save-actions {
+  margin-top: 10px;
+}
+
+/* ---------- Audit log ---------- */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  margin: 10px 0 12px;
+}
+
+.filters__item {
+  min-width: 180px;
+}
+
+.filters__item .input {
+  width: 100%;
+}
+
+.filters__clear {
+  min-height: var(--control-h);
+}
+
+.audit-action {
+  white-space: nowrap;
+}
+
+.audit-action__tag {
+  font-weight: 600;
+}
+
+.audit-action--support {
+  color: var(--danger-ink);
+}
+
+.audit-action--user {
+  color: var(--ink);
+}
+
+.audit-action--admin,
+.audit-action--system {
+  color: var(--neutral-ink);
+}
+
+.audit-table td:first-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pager__buttons {
+  display: flex;
+  gap: 6px;
+}
+
+/* ---------- Authenticator setup ---------- */
+.setup-steps {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+
+.setup-steps li + li {
+  margin-top: 4px;
+}
+
+.qr {
+  display: flex;
+  justify-content: center;
+  margin: 4px 0 10px;
+}
+
+.qr__canvas {
+  width: 220px;
+  height: 220px;
+  image-rendering: pixelated;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.manual {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.manual dt {
+  color: var(--muted);
+}
+
+.manual dd {
+  margin: 0;
+}
+
+.manual__key {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px 16px;
+  margin: 12px 0;
+  padding: 12px 14px 12px 34px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.recovery-grid code {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
+
+.recovery-tools {
+  flex-wrap: wrap;
+}
+
+.saved-tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  margin-top: 8px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saved-tick input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.print-only {
+  display: none;
+}
+
+/* ---------- Narrow screens ---------- */
+@media (max-width: 900px) {
+  .support-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-session {
+    font-size: 12.5px;
+  }
+}
+
+/* The navigation moves under the brand well before phone width, so the
+   brand and the links never wrap inside themselves on tablets. */
+@media (max-width: 820px) {
+  .admin-topbar .topbar__inner {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 6px 14px;
+  }
+
+  .admin-nav {
+    order: 3;
+    width: 100%;
+    margin: 0;
+  }
+
+  .admin-nav a {
+    flex: 1 1 0;
+    justify-content: center;
+    min-height: var(--tap);
+  }
+
+  #logout {
+    margin-left: auto;
+  }
+
+  /* Session time left gets its own line under the navigation. */
+  .admin-session {
+    order: 4;
+    width: 100%;
+    margin: 0;
+    text-align: center;
+  }
+}
+
+@media (max-width: 639.98px) {
+  .support-banner__inner {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 8px 14px;
+  }
+
+  .support-banner__text {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .support-banner__exit {
+    flex-basis: 100%;
+  }
+
+  .meters {
+    grid-template-columns: 1fr;
+  }
+
+  .users-head {
+    flex-wrap: wrap;
+  }
+
+  .users-head .btn {
+    width: 100%;
+  }
+
+  .tabs {
+    overflow-x: auto;
+  }
+
+  .tab {
+    flex: 1 0 auto;
+  }
+
+  /* Tables become one card per row, each value labelled. */
+  .data-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .data-table tr {
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .data-table td {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 8px;
+    padding: 5px 0;
+    border-bottom: 0;
+  }
+
+  .data-table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .data-table td.empty {
+    display: block;
+  }
+
+  .data-table td.empty::before {
+    content: none;
+  }
+
+  /* Long action names such as "Support Started support mode" wrap. */
+  .audit-action {
+    white-space: normal;
+  }
+
+  .row-actions .btn {
+    flex: 1 1 calc(50% - 6px);
+  }
+
+  .support-pos th[scope="row"] {
+    font-size: 12.5px;
+  }
+
+  .support-pos th,
+  .support-pos td {
+    padding: 3px 2px;
+  }
+
+  .support-pos .input-num {
+    width: 100%;
+    min-width: 56px;
+    padding-left: 6px;
+    padding-right: 4px;
+  }
+
+  .support-nudge {
+    grid-template-columns: 1fr 100px;
+  }
+
+  .filters__item {
+    flex: 1 1 100%;
+  }
+
+  .filters__clear {
+    width: 100%;
+  }
+
+  .pager__buttons {
+    width: 100%;
+  }
+
+  .pager__buttons .btn {
+    flex: 1 1 0;
+  }
+
+  .recovery-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .recovery-tools .btn {
+    flex: 1 1 0;
+  }
+}
+
+/* ---------- Printing recovery codes: only the codes ---------- */
+/* recovery-codes.js sets the class while printing, on the setup page and
+   in the profile dialog alike. */
+@media print {
+  body.is-printing-codes * {
+    visibility: hidden;
+  }
+
+  body.is-printing-codes .print-area,
+  body.is-printing-codes .print-area * {
+    visibility: visible;
+  }
+
+  body.is-printing-codes .print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+
+  body.is-printing-codes dialog[open] {
+    position: absolute;
+    inset: 0 auto auto 0;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+    width: 100%;
+    max-width: none;
+  }
+
+  body.is-printing-codes dialog::backdrop {
+    background: none;
+  }
+
+  body.is-printing-codes .print-only {
+    display: block;
+    font-size: 12pt;
+  }
+
+  body.is-printing-codes .recovery-grid {
+    border: 1px solid #000;
+  }
+}
+
+/* ---------- Admin profile (mockup 11.15; shared layout in app.css) ---------- */
+.pa-connected {
+  margin: 0 0 12px;
+}
+
+.pa-count {
+  white-space: nowrap;
+}
+
+.pa-count--warn {
+  color: var(--warning-ink);
+  font-weight: 700;
+}
+
+.pa-otp {
+  margin-top: 14px;
+}
+
+.pa-auth-list .pf-list__item {
+  align-items: flex-start;
+}
+
+.pa-toggle-row {
+  margin: 10px 0 0;
+}
+
+.pa-scan-lead {
+  margin: 12px 0 4px;
+}
+
+.dialog .qr__canvas {
+  width: 200px;
+  height: 200px;
+}
+
+@media (max-width: 820px) {
+  .pa-auth-list .pf-list__item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

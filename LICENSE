@@ -1,0 +1,58 @@
+fillmycheque
+Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
+
+PROPRIETARY LICENCE - ALL RIGHTS RESERVED
+
+1. Ownership
+
+   The fillmycheque software, including its source code, documentation,
+   page designs, images and other files in this repository (the "Software"),
+   is the property of Mohamed Abdelgawwad and is protected by copyright law
+   and international treaties.
+
+2. Viewing only
+
+   The source code is published for viewing only. Being able to read it
+   does not grant any licence or right to it.
+
+   No permission is granted, expressly or by implication, to use, run,
+   copy, reproduce, modify, merge, adapt, translate, publish, distribute,
+   sublicense, sell, host, deploy or offer the Software (in whole or in
+   part, in source or in any other form) as a service, or to create
+   derivative works from it, without the prior written permission of the
+   copyright holder.
+
+3. Third-party components
+
+   Third-party components used by or included with the Software remain
+   under their own licences, and nothing in this notice changes those
+   terms:
+
+   - @vercel/blob (runtime dependency, installed from npm)
+     Licensed under the Apache License, Version 2.0.
+   - qrcode-generator by Kazuhiko Arase (vendored as
+     source/public/vendor/qrcode.js)
+     Licensed under the MIT License; the full licence text is kept in the
+     header of that file.
+
+4. Trademarks
+
+   No right is granted to use the name "fillmycheque", or any name, logo or
+   trademark of the copyright holder or of any bank or third party.
+
+5. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+   IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES
+   OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+   SOFTWARE OR ITS USE.
+
+6. Licensing and collaboration
+
+   To request permission, a licence, or to discuss collaboration, contact:
+
+   Mohamed Abdelgawwad - info@gawad.dev
+
+Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
