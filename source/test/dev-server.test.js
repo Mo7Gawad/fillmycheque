@@ -45,7 +45,7 @@ describe('vercel.json', () => {
     assert.deepEqual(conf.crons[0], { path: '/api/cron/daily', schedule: '0 5 * * *' });
     assert.deepEqual(Object.keys(conf.functions), ['api/router.js']);
     assert.ok(conf.rewrites.some((r) => r.source === '/api/:path*' && r.destination === '/api/router?__route=:path*'));
-    assert.ok(conf.rewrites.some((r) => r.source === '/admin/setup' && r.destination === '/admin-setup.html'));
+    assert.ok(conf.rewrites.some((r) => r.source === '/admin/setup' && r.destination === '/admin-setup'));
   });
 
   it('sets every security header on all paths', () => {

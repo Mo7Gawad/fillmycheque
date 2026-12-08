@@ -169,7 +169,7 @@ tell that form from the rewrite, so the Firewall rule (DEPLOYMENT.md section 7)
 matches every `POST` under `/api/` rather than named auth paths.
 
 Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrite
-`/admin/setup -> /admin-setup.html`. Pages are therefore `/`, `/request`,
+`/admin/setup -> /admin-setup` (clean URL; a `.html` destination 404s on Vercel with cleanUrls). Pages are therefore `/`, `/request`,
 `/setup`, `/reset`, `/app`, `/admin`, `/admin/setup`.
 
 ---
