@@ -9,10 +9,12 @@ import { envelopeKeyId } from '../crypto/envelope.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { isId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
+import * as adminAccount from '../repo/admin-account.js';
+import { sweepMonth } from '../repo/analytics.js';
 import * as audit from '../repo/audit.js';
 import * as directory from '../repo/directory.js';
 import * as emailIndex from '../repo/email-index.js';
-import { claimDigestDay, releaseDigestDay, updateCronState } from '../repo/meta.js';
+import { claimDigestDay, getCronState, releaseDigestDay, updateCronState } from '../repo/meta.js';
 import { isStale, otpPath } from '../repo/otp.js';
 import { clearExpiredPrevUntil, getIndex } from '../repo/templates.js';
 import { getUser, userPath } from '../repo/users.js';
@@ -24,6 +26,8 @@ const DAY = 24 * 60 * 60 * 1000;
 export const PENDING_MAX_AGE = 30 * DAY;
 /** Audit events are kept this long. */
 export const AUDIT_MAX_AGE = 400 * DAY;
+// The monthly usage files (meta/usage-<yyyy-mm>.enc, which also hold the
+// analytics) are never purged: their history is kept for good (SPEC 9.10).
 // Parallel store calls per batch: keeps the job well inside the function time.
 const BATCH = 10;
 const LIST_PAGE = 1000;
@@ -66,6 +70,17 @@ class OutOfTimeError extends Error {
   constructor() {
     super('out of time');
     this.name = 'OutOfTimeError';
+  }
+}
+
+/**
+ * Thrown inside a step that cannot safely run now (it is left for the next
+ * run, and the run is reported as partial).
+ */
+class StepSkippedError extends Error {
+  constructor() {
+    super('skipped');
+    this.name = 'StepSkippedError';
   }
 }
 
@@ -239,6 +254,9 @@ async function purgeAudit(ctx, run, now) {
  * the account was being deleted). Files under templates/<id>/ and
  * photos/<id>/ whose user file no longer exists are removed; the user is
  * read again first, so an account created after the listing is never touched.
+ * The admin's own workspace (SPEC 9.8) has no user file: the admin record is
+ * read after the listing (its id is written before any workspace file), and
+ * when it cannot be read nothing is deleted and the step is skipped.
  */
 async function purgeOrphans(ctx, run) {
   const users = new Set();
@@ -246,6 +264,7 @@ async function purgeOrphans(ctx, run) {
     const m = USER_RE.exec(pathname);
     if (m) users.add(m[1]);
   }
+  run.userIds = new Set(users);
   const byUser = new Map();
   for (const prefix of ['templates/', 'photos/', 'activity/']) {
     for (const pathname of await listNames(ctx, run, prefix)) {
@@ -256,6 +275,15 @@ async function purgeOrphans(ctx, run) {
       byUser.get(owner).push(pathname);
     }
   }
+  if (!byUser.size) return;
+  let admin;
+  try {
+    admin = await adminAccount.get(ctx);
+  } catch (err) {
+    ctx.log.warn('orphans_admin_unreadable', { error: errName(err) });
+    throw new StepSkippedError();
+  }
+  if (admin && admin.account.workspaceId) byUser.delete(admin.account.workspaceId);
   for (const [userId, names] of byUser) {
     run.budget.check();
     if (await getUser(ctx, userId)) continue;
@@ -264,6 +292,30 @@ async function purgeOrphans(ctx, run) {
       run.purged.orphans += 1;
     });
   }
+}
+
+/**
+ * Step 'stats' (first run of each UTC month): anonymises, in the previous
+ * and the current month's usage files, analytics entries of users that no
+ * longer exist. It catches counts another instance flushed after a
+ * deletion. Uses the user ids listed by an earlier step of this run (no
+ * extra list); without them it is skipped. An id missing from that list is
+ * checked with its user file before it is anonymised, so an account created
+ * during the run is never touched. A few reads and at most 2 writes.
+ */
+async function sweepStats(ctx, run, now) {
+  const month = monthOf(now);
+  const state = await getCronState(ctx);
+  if (state.statsMonth === month) return;
+  if (!run.userIds) throw new StepSkippedError();
+  const d = new Date(now);
+  const previous = monthOf(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1));
+  for (const m of [previous, month]) {
+    run.budget.check();
+    run.anonymised = (run.anonymised || 0) + await sweepMonth(ctx, m, run.userIds);
+  }
+  // Saved with the run's own state write at the end (no extra write).
+  run.statsMonth = month;
 }
 
 /** Every prefix that holds stored objects, for the re-seal step. */
@@ -330,6 +382,7 @@ async function reconcileDirectory(ctx, run) {
     const m = USER_RE.exec(pathname);
     if (m && isId(m[1])) ids.add(m[1]);
   }
+  run.userIds = new Set(ids);
   const dir = await directory.get(ctx);
   const listed = new Set(dir.users.map((e) => e.id));
   const missing = [...ids].filter((id) => !listed.has(id));
@@ -381,7 +434,7 @@ export async function runDaily(ctx, options = {}) {
     try {
       await fn();
     } catch (err) {
-      if (err instanceof OutOfTimeError) {
+      if (err instanceof OutOfTimeError || err instanceof StepSkippedError) {
         skipped.push(name);
         return;
       }
@@ -406,13 +459,16 @@ export async function runDaily(ctx, options = {}) {
   await step('audit', () => purgeAudit(ctx, run, now));
   await step('orphans', () => purgeOrphans(ctx, run));
   await step('reconcile', () => reconcileDirectory(ctx, run));
+  await step('stats', () => sweepStats(ctx, run, now));
   await step('reseal', () => resealObjects(ctx, run));
 
   // Recording the run is short and always attempted, even past the budget.
   const partial = skipped.length > 0;
   if (partial) ctx.log.warn('cron_partial', { route: skipped.join(',') });
   try {
-    await updateCronState(ctx, { lastRunAt: new Date(now).toISOString() });
+    const patch = { lastRunAt: new Date(now).toISOString() };
+    if (run.statsMonth) patch.statsMonth = run.statsMonth;
+    await updateCronState(ctx, patch);
   } catch (err) {
     failed.push('meta');
     ctx.log.warn('cron_step_failed', { route: 'meta', error: errName(err) });

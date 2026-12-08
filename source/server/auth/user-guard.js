@@ -4,6 +4,7 @@
  */
 
 import { HttpError } from '../http/respond.js';
+import { markActive } from '../repo/analytics.js';
 import { normaliseUser } from '../repo/users.js';
 import { validateUserSession } from './sessions.js';
 
@@ -15,7 +16,8 @@ import { validateUserSession } from './sessions.js';
  * @param {{ sessions: object, secureStore: object, clock: { now(): number } }} ctx
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
- * @returns {Promise<{ user: object, etag: string, session: object }>}
+ * `owner` is the folder owner of the user's templates and photos.
+ * @returns {Promise<{ user: object, etag: string, session: object, owner: string }>}
  */
 export async function requireUser(ctx, req, res) {
   const found = await validateUserSession(ctx, req);
@@ -23,7 +25,10 @@ export async function requireUser(ctx, req, res) {
     ctx.sessions.clear(res, 'session');
     throw new HttpError(401, 'signed_out');
   }
-  return { user: normaliseUser(found.user), etag: found.etag, session: found.session };
+  const user = normaliseUser(found.user);
+  // Daily activity for the analytics (buffered, no write of its own).
+  markActive(ctx, user.id);
+  return { user, etag: found.etag, session: found.session, owner: user.id };
 }
 
 /**

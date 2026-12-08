@@ -345,9 +345,11 @@ async function writeIndexItem(ctx, userId, t, extra = {}) {
  * @param {{ secureStore: object, clock: { now(): number }, log: object }} ctx
  * @param {string} userId
  * @param {{ name: string, fields: object, nudge: object, origin?: object|null, updatedBy?: 'user'|'admin' }} input
+ * @param {{ directory?: boolean }} [opts] directory: false skips the user
+ *   directory's template count (the admin's own workspace has no entry)
  * @returns {Promise<object>} the template record
  */
-export async function createTemplate(ctx, userId, input) {
+export async function createTemplate(ctx, userId, input, opts = {}) {
   const name = validTemplateName(input.name);
   const fields = validFields(input.fields);
   const nudge = validNudge(input.nudge);
@@ -385,7 +387,7 @@ export async function createTemplate(ctx, userId, input) {
     await discard(ctx, templatePath(userId, template.id));
     throw indexFailure(ctx, err, userId, template.id);
   }
-  await syncCount(ctx, userId, count);
+  if (opts.directory !== false) await syncCount(ctx, userId, count);
   return template;
 }
 
@@ -625,9 +627,11 @@ export async function setPhotoFlag(ctx, userId, templateId, online) {
  * @param {{ secureStore: object, log: object }} ctx
  * @param {string} userId
  * @param {string} templateId
+ * @param {{ directory?: boolean }} [opts] directory: false skips the user
+ *   directory's template count (the admin's own workspace has no entry)
  * @returns {Promise<boolean>} false when the user has no such template
  */
-export async function deleteTemplate(ctx, userId, templateId) {
+export async function deleteTemplate(ctx, userId, templateId, opts = {}) {
   if (!isId(templateId)) return false;
   const [found, { index }] = await Promise.all([getTemplate(ctx, userId, templateId), getIndex(ctx, userId)]);
   if (!found && !index.items.some((i) => i.id === templateId)) return false;
@@ -649,7 +653,7 @@ export async function deleteTemplate(ctx, userId, templateId) {
   } catch (err) {
     throw indexFailure(ctx, err, userId, templateId);
   }
-  await syncCount(ctx, userId, count);
+  if (opts.directory !== false) await syncCount(ctx, userId, count);
   return true;
 }
 

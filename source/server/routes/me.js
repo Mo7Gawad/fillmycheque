@@ -14,6 +14,7 @@ import { HttpError } from '../http/respond.js';
 import { writeAllowanceFor } from '../http/user-limit.js';
 import * as activity from '../repo/activity.js';
 import { activityPath } from '../repo/activity.js';
+import { countEvent } from '../repo/analytics.js';
 import * as audit from '../repo/audit.js';
 import * as directory from '../repo/directory.js';
 import { deleteUserData } from '../repo/user-data.js';
@@ -225,6 +226,7 @@ async function deleteMe(ctx) {
     throw new HttpError(401, 'bad_password');
   }
   await deleteUserData(ctx, user);
+  countEvent(ctx, 'dl');
   ctx.sessions.clear(ctx.res, 'session');
   try {
     await audit.append(ctx, { action: 'user.deleted_self', actor: 'user', userId: user.id, userEmail: null, detail: 'Account deleted by its owner' });

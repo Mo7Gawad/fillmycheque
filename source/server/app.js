@@ -15,15 +15,18 @@ import { createIpLimiter } from './http/ip-limit.js';
 import { sendError } from './http/respond.js';
 import { createRouter } from './http/router-core.js';
 import { createUserLimiter } from './http/user-limit.js';
+import * as adminAnalyticsRoutes from './routes/admin-analytics.js';
 import * as adminAuditRoutes from './routes/admin-audit.js';
 import * as adminAuthRoutes from './routes/admin-auth.js';
 import * as adminProfileRoutes from './routes/admin-profile.js';
 import * as adminSupportRoutes from './routes/admin-support.js';
 import * as adminUserRoutes from './routes/admin-users.js';
+import * as adminWorkspaceRoutes from './routes/admin-workspace.js';
 import * as authRoutes from './routes/auth.js';
 import * as cronRoutes from './routes/cron.js';
 import * as healthRoutes from './routes/health.js';
 import * as meRoutes from './routes/me.js';
+import * as printRoutes from './routes/prints.js';
 import * as templateRoutes from './routes/templates.js';
 import { createSecureStore } from './storage/secure-store.js';
 import { createUsageTracker } from './storage/usage.js';
@@ -35,8 +38,32 @@ import { LIMITS } from '../public/js/shared/limits.js';
  */
 export const ROUTE_MODULES = [
   healthRoutes, authRoutes, meRoutes, templateRoutes, adminAuthRoutes, adminProfileRoutes,
-  adminUserRoutes, adminSupportRoutes, adminAuditRoutes, cronRoutes
+  adminUserRoutes, adminSupportRoutes, adminWorkspaceRoutes, adminAuditRoutes, adminAnalyticsRoutes,
+  printRoutes, cronRoutes
 ];
+
+/**
+ * Wraps the mail relay so every email the relay accepts is counted for the
+ * analytics (emails per day and the relay's remaining quota). Nothing else
+ * changes: errors are passed on and the relay object is not modified.
+ * @param {object} mail
+ * @param {{ recordMail(remaining: number|null): void }} usage
+ * @returns {object}
+ */
+export function countingMail(mail, usage) {
+  return {
+    async send(...args) {
+      const out = await mail.send(...args);
+      try {
+        usage.recordMail(out && Number.isFinite(out.remaining) ? out.remaining : null);
+      } catch {
+        // The meter is best effort.
+      }
+      return out;
+    },
+    quota: (...args) => mail.quota(...args)
+  };
+}
 
 /**
  * Builds the application.
@@ -80,7 +107,7 @@ export function createApp(deps) {
 
   const ctx = {
     config, store, secureStore, envelope, sealer, passwords, sessions,
-    mail, log, clock, usage, ipLimiter, userLimiter, router,
+    mail: countingMail(mail, usage), log, clock, usage, ipLimiter, userLimiter, router,
     authFloorMs: Number.isFinite(deps.authFloorMs) ? deps.authFloorMs : DEFAULT_AUTH_FLOOR_MS
   };
   registerUserGuard(router);

@@ -11,6 +11,7 @@ import { clearStatus, describeError, showError, showStatus } from '../lib/status
 import { LIMITS } from '../shared/limits.js';
 import { DEFAULT_FIELDS, FIELD_KEYS } from './cheque.js';
 import { activeKey, draftKey as scopedDraftKey } from './device-data.js';
+import { paths } from './endpoints.js';
 import * as photoDb from './photo-db.js';
 import { describeEdits, samePositions, snapshot } from './positions.js';
 
@@ -344,7 +345,7 @@ export function createTemplates(deps) {
     const seq = ++openSeq;
     els.main.setAttribute('aria-busy', 'true');
     try {
-      const { template } = await api('GET', '/api/templates/' + encodeURIComponent(id));
+      const { template } = await api('GET', paths.templates(id));
       if (seq !== openSeq) return false;
       apply(template, opts);
       return true;
@@ -371,7 +372,7 @@ export function createTemplates(deps) {
     setView('loading');
     clearStatus(els.msg);
     try {
-      const { items } = await api('GET', '/api/templates');
+      const { items } = await api('GET', paths.templates());
       state.items = items;
       state.loaded = true;
     } catch (err) {
@@ -395,7 +396,7 @@ export function createTemplates(deps) {
 
   async function refreshIndex() {
     try {
-      const { items } = await api('GET', '/api/templates');
+      const { items } = await api('GET', paths.templates());
       state.items = items;
     } catch (err) {
       if (err.error === 'offline') deps.onNetworkError(err);
@@ -468,7 +469,7 @@ export function createTemplates(deps) {
       clearStatus(els.msg);
       const snap = snapshot(model);
       try {
-        const { template } = await api('PUT', '/api/templates/' + encodeURIComponent(it.id), { baseRev: state.baseRev, ...snap });
+        const { template } = await api('PUT', paths.templates(it.id), { baseRev: state.baseRev, ...snap });
         storage.removeItem(draftKey(it.id));
         state.template = template;
         mergeItem(template);
@@ -506,7 +507,7 @@ export function createTemplates(deps) {
       await withSaving(async () => {
         clearStatus(els.msg);
         try {
-          const { template } = await api('POST', '/api/templates', { name, ...snapshot(model) });
+          const { template } = await api('POST', paths.templates(), { name, ...snapshot(model) });
           if (it) storage.removeItem(draftKey(it.id));
           apply(template, { useDraft: false });
           showStatus(els.msg, 'ok', 'Saved as “' + template.name + '”. It is now the template in use.');
@@ -538,7 +539,7 @@ export function createTemplates(deps) {
       });
       if (!name) return;
       try {
-        const { template } = await api('POST', '/api/templates', { name, ...standardPositions() });
+        const { template } = await api('POST', paths.templates(), { name, ...standardPositions() });
         state.loaded = true;
         apply(template, { useDraft: false });
         showStatus(els.msg, 'ok', 'Created “' + template.name + '”. Print a test page on plain paper, adjust if needed, then save.');
@@ -566,8 +567,8 @@ export function createTemplates(deps) {
       const name = await promptName({ title: 'Rename template', value: suggestion, confirmLabel: 'Rename', error });
       if (!name || name === it.name) return;
       try {
-        const { template: fresh } = await api('GET', '/api/templates/' + encodeURIComponent(id));
-        const { template } = await api('PUT', '/api/templates/' + encodeURIComponent(id), {
+        const { template: fresh } = await api('GET', paths.templates(id));
+        const { template } = await api('PUT', paths.templates(id), {
           baseRev: fresh.rev, name, fields: fresh.fields, nudge: fresh.nudge
         });
         mergeItem(template);
@@ -605,7 +606,7 @@ export function createTemplates(deps) {
     });
     if (!ok) return;
     try {
-      await api('DELETE', '/api/templates/' + encodeURIComponent(id));
+      await api('DELETE', paths.templates(id));
     } catch (err) {
       writeError(err, els.listMsg);
       return;
@@ -662,7 +663,7 @@ export function createTemplates(deps) {
     const baseRev = id === state.activeId && Number.isInteger(state.baseRev) ? state.baseRev : it.rev;
     try {
       const body = Number.isInteger(baseRev) ? { baseRev } : {};
-      const { template } = await api('POST', '/api/templates/' + encodeURIComponent(id) + '/revert', body);
+      const { template } = await api('POST', paths.templates(id, 'revert'), body);
       storage.removeItem(draftKey(id));
       if (id === state.activeId) apply(template, { useDraft: false });
       await refreshIndex();
@@ -682,7 +683,7 @@ export function createTemplates(deps) {
 
   async function ack(id) {
     try {
-      await api('POST', '/api/templates/' + encodeURIComponent(id) + '/ack');
+      await api('POST', paths.templates(id, 'ack'));
       const it = item(id);
       if (it && it.origin) it.origin = { ...it.origin, ack: true };
       refreshBanner();

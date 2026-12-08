@@ -73,6 +73,23 @@ recovery code; never an email code.
 * **Function → relay.** The relay is public on the internet ("Anyone"), so
   it trusts only requests carrying a valid HMAC over a fresh timestamp and an
   unseen nonce.
+* **Admin workspace.** The admin's own templates and photos ("My cheques",
+  `/admin/workspace`) are reached only with the admin session cookie through
+  the `adminWorkspace` guard: every admin session check (4 h absolute,
+  30 min idle, session version and list, `Origin` on writes) plus the
+  admin's `workspaceId`. The owner of the data is that id, never anything
+  the browser sends. It has no user file, so a user session can never
+  reach it, and the user guard never accepts it; support routes refuse it
+  and never read it, so support mode (a user's data) and the workspace (the
+  admin's data) stay separate.
+* **Print reports and analytics.** A signed-in page reports how many print
+  dialogs completed per day (`POST /api/prints`, or the workspace route for
+  the admin) with the session cookie, the `Origin` check and a strict body
+  of counts only; the server cannot check that a print really happened, so
+  the counts are treated as untrusted and bounded (T21). The workspace
+  report route checks the admin session without extending its idle time,
+  so reports sent without an admin action never keep it alive. The analytics view
+  (`GET /api/admin/analytics`) needs the admin session and only reads.
 * **Vercel Cron → function.** Authenticated with `CRON_SECRET`.
 * **Platform accounts.** Vercel, GitHub and Google accounts are the outer
   perimeter: whoever controls Vercel holds both the data and the keys.
@@ -101,6 +118,10 @@ recovery code; never an email code.
 | T16 | Admin overreach in support mode | Privacy, integrity | Server-enforced user permissions (positions on by default, photo off by default); "save as new version" default; 30-day revert; audit; user activity list; email notice | Admin is trusted by design |
 | T17 | Vercel / GitHub / Google account takeover | Total compromise | Passkeys or 2-step verification on all three (DEPLOYMENT step 1) | Accepted (A5) |
 | T18 | Malicious or vulnerable dependency | Code execution | One runtime dependency, pinned exact, lock file committed; vendored QR encoder checked against its upstream SHA-256 by a test; `npm audit` | Upstream compromise of `@vercel/blob` |
+| T19 | Cross-session access to the admin workspace (a user reaching the admin's templates, the workspace reaching a user's, or the workspace being used to weaken admin session rules) | Privacy, integrity | Separate guard built on the full admin guard (no step-up needed, every other admin rule applies); owner id from the admin record only; no user file, email or directory entry for the workspace; support start and views refuse its id; its own `ws` write allowance | None known |
+| T20 | The daily orphan sweep deleting the admin's workspace (it has no user file) | Loss of the admin's templates | The admin record is read after the listing and its `workspaceId` is kept; if the record cannot be read nothing is deleted and the run is partial | None known |
+| T21 | Inflating print counts (a script posting reports) or using reports to burn the write budget | Misleading analytics, Blob writes | Session and `Origin` required; `reports` limiter (6 an hour, 10 a day per account); strict body (only `days`, at most 7 recent days, earlier-month days only on the 1st, counts 0-20); at most 50 prints per account and day stored, enforced on the stored count across instances; a report is flushed at once at most twice a UTC day per account and instance, at most once a minute and 6 times an hour per instance, never above 70 % of the month's writes, and each such flush is charged to the account's monthly write allowance (stored, across instances); other reports ride the normal flushes | One account can add about 50 prints a day; it shows in the top users table (A16) |
+| T22 | Analytics leaking cheque contents or linking a removed person to their history | Privacy | Only counts and day masks are stored, never amounts, names, dates or template names; the body of a report cannot carry anything else; on removal or self-deletion only the print counts of the per-account entries are kept, merged into one shared entry per month with other removed accounts, and the activity masks, per-day counts and write counts are dropped; a monthly sweep catches late counts and checks each user file before anonymising, so a live account is never touched; the page lists users from the directory only | Day totals keep the removed account's prints without a name; removed accounts no longer count as active users |
 
 ---
 
@@ -138,6 +159,9 @@ Paths are relative to `source/`.
 | S26 | Cron route requires `CRON_SECRET` (timing-safe bearer compare, GET only) | `server/routes/cron.js` |
 | S27 | Fail closed on missing or invalid configuration in production (`503 not_configured`), including a relay or cron secret equal to a key or to each other, and a Vercel environment other than production (unless `ALLOW_NON_PRODUCTION=1`) | `server/config.js`, `server/app.js`, `server/deps.js` |
 | S28 | `Cache-Control: no-store` on all API responses | `vercel.json`, `server/http/respond.js` |
+| S29 | Admin workspace isolated: own owner id with no user file, directory or email entry (not a user, not under `MAX_USERS`); only the admin session reaches it; never a support target; own `ws` write allowance; never removed by the orphan sweep | `server/auth/admin-guard.js`, `server/routes/admin-workspace.js`, `server/routes/templates.js`, `server/routes/admin-support.js`, `server/routes/cron.js`, `public/js/app/endpoints.js`, `public/js/app/workspace.js` |
+| S30 | Analytics hold counts only and are anonymised when an account is removed or deleted (totals kept); admin-only, read-only route; usage files never purged | `server/storage/stats.js`, `server/storage/usage.js`, `server/repo/analytics.js`, `server/repo/user-data.js`, `server/routes/admin-analytics.js`, `server/routes/cron.js` |
+| S31 | Print reports bounded: session and `Origin` checks, `reports` limiter, strict body, 50 prints per account and day stored, immediate flushes limited per account and day and charged to its monthly allowance, stopped at 70 % of the write budget; workspace reports never extend the admin idle time | `server/routes/prints.js`, `server/http/user-limit.js`, `server/storage/usage.js`, `public/js/app/print-report.js` |
 
 Further controls:
 
@@ -228,10 +252,13 @@ refuses anything else. Rotation rules are in DEPLOYMENT.md section 11.
 | Admin user list cache | Blob `meta/directory.enc` | Envelope encryption | Rebuilt daily |
 | Email codes and send times | Blob `otp/<userId>.enc` | HMAC only; envelope encryption | Purged daily when stale |
 | Templates, index, previous versions | Blob `templates/<userId>/…` | Envelope encryption | Until deleted; previous versions 30 days |
+| Admin's own templates and photos (admin workspace) | Blob `templates/<workspaceId>/…`, `photos/<workspaceId>/…` | Envelope encryption; same rules as a user's | Until deleted by the admin |
 | Admin actions on a user | Blob `activity/<userId>.enc` | Envelope encryption | Last 100, deleted with the account |
 | Audit events | Blob `audit/…enc` | Envelope encryption; file names hold only time, action code and random ids | 400 days |
-| Admin account (password hash, TOTP secret, recovery-code HMACs, sessions) | Blob `admin/account.enc` | Envelope encryption | Permanent |
+| Admin account (password hash, TOTP secret, recovery-code HMACs, sessions, workspace id) | Blob `admin/account.enc` | Envelope encryption | Permanent |
 | Usage counters, cron state, daily code count | Blob `meta/…enc` | Envelope encryption | Rolling |
+| Analytics: day totals (prints real/test, sign-ins and failures, requests, approvals, invites, rejections, removals, emails sent, storage operations) and per-account counts (prints, days with activity) | Blob `meta/usage-<yyyy-mm>.enc` (`days`, `people`) | Envelope encryption; counts only, no cheque content; keys are random account ids; when the account is removed or deleted only its print counts are kept, merged into one shared entry per month | Kept (history is never purged) |
+| Unsent print counts | Browser `localStorage` `fmc.<tag>.prints.v1` | Device only; counts per day | Until reported; at most 7 days |
 | Emails in transit | Apps Script → Gmail → recipient | TLS; contents: codes or short notices only, never cheque data | Gmail "Sent" folder of the relay account |
 | Server keys | Vercel environment variables (Production) | Vercel encryption at rest; never in the repository | Until rotated |
 
@@ -280,6 +307,9 @@ also shown to that user.
 | A11 | **Shared computers.** Cheque details typed on a shared device stay in that browser until log out. | Accepted. Log out clears them; account deletion clears all app data on the device. |
 | A12 | **Rollback of stored objects.** The envelope binds each object to its path but not to a version, so someone with write access to the Blob store could put back an older copy of the same path (for example a user record from before "sign out everywhere", or an admin record with an older password hash). | Accepted. It needs the Blob token (the store is private), which already allows deleting or replacing every object. A version counter kept in the same store could be rolled back together with the object, so a real fix needs a separate trusted store that the free plan does not offer. Protect the token as a key (DEPLOYMENT step 1 and section 11). |
 | A13 | **Relay nonce cache is best effort.** The Apps Script `CacheService` may drop nonces before 600 s. | Accepted. A replay also needs a captured signed request (TLS between the function and Google), the request must be within the 300 s window, and the content is a fixed template to the same recipient. |
+| A14 | **Admin workspace without step-up.** Using "My cheques" needs only a live admin session, not a fresh authenticator code. | Accepted. It is the admin's own data, like a user's templates; the session itself is 4 h with a 30-minute idle limit, and every user-facing or support action keeps its step-up. |
+| A15 | **A counted print is a completed print dialog.** Browsers fire `afterprint` when the dialog closes, also when it is cancelled, and no web API tells the two apart. Prints from the browser menu (Ctrl+P) are not counted. | Accepted and stated on the Analytics page. |
+| A16 | **Analytics are approximate and can be inflated a little.** Counts buffered in an instance that is recycled before a flush are lost; reports during a flush gap or above 70 % of the budget wait for a later flush; one account can add at most about 50 prints a day. | Accepted. Labelled "approx." in the console; the cap bounds inflation and the top users table makes it visible. |
 
 ---
 

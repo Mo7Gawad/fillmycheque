@@ -30,39 +30,64 @@ function requiredName(value) {
   return name;
 }
 
-async function listTemplates(ctx) {
-  const { index } = await templates.getIndex(ctx, ctx.auth.user.id);
-  return { items: index.items };
-}
+// Handlers work in the folder of `ctx.auth.owner`: the signed-in user, or
+// the admin's own workspace. `opts` is passed to the repository (the
+// workspace has no directory entry to keep in step).
+function handlers(opts) {
+  return {
+    async list(ctx) {
+      const { index } = await templates.getIndex(ctx, ctx.auth.owner);
+      return { items: index.items };
+    },
 
-async function createTemplate(ctx) {
-  const name = requiredName(ctx.body.name);
-  const { fields, nudge } = positions(ctx.body);
-  const template = await templates.createTemplate(ctx, ctx.auth.user.id, { name, fields, nudge, origin: null, updatedBy: 'user' });
-  return reply(201, { template: templates.publicTemplate(template) });
-}
+    async create(ctx) {
+      const name = requiredName(ctx.body.name);
+      const { fields, nudge } = positions(ctx.body);
+      const template = await templates.createTemplate(ctx, ctx.auth.owner,
+        { name, fields, nudge, origin: null, updatedBy: 'user' }, opts);
+      return reply(201, { template: templates.publicTemplate(template) });
+    },
 
-async function getTemplate(ctx) {
-  const found = await templates.getTemplate(ctx, ctx.auth.user.id, ctx.params.id);
-  if (!found) throw notFound();
-  return { template: templates.publicTemplate(found.template) };
-}
+    async get(ctx) {
+      const found = await templates.getTemplate(ctx, ctx.auth.owner, ctx.params.id);
+      if (!found) throw notFound();
+      return { template: templates.publicTemplate(found.template) };
+    },
 
-async function saveTemplate(ctx) {
-  const { baseRev } = ctx.body;
-  if (!Number.isInteger(baseRev) || baseRev < 1) invalidInput('baseRev');
-  const name = ctx.body.name === undefined ? undefined : requiredName(ctx.body.name);
-  const { fields, nudge } = positions(ctx.body);
-  const saved = await templates.saveTemplate(ctx, ctx.auth.user.id, ctx.params.id, {
-    baseRev, name, fields, nudge, updatedBy: 'user'
-  });
-  if (!saved) throw notFound();
-  return { template: templates.publicTemplate(saved) };
-}
+    async save(ctx) {
+      const { baseRev } = ctx.body;
+      if (!Number.isInteger(baseRev) || baseRev < 1) invalidInput('baseRev');
+      const name = ctx.body.name === undefined ? undefined : requiredName(ctx.body.name);
+      const { fields, nudge } = positions(ctx.body);
+      const saved = await templates.saveTemplate(ctx, ctx.auth.owner, ctx.params.id, {
+        baseRev, name, fields, nudge, updatedBy: 'user'
+      });
+      if (!saved) throw notFound();
+      return { template: templates.publicTemplate(saved) };
+    },
 
-async function deleteTemplate(ctx) {
-  if (!(await templates.deleteTemplate(ctx, ctx.auth.user.id, ctx.params.id))) throw notFound();
-  return { ok: true };
+    async remove(ctx) {
+      if (!(await templates.deleteTemplate(ctx, ctx.auth.owner, ctx.params.id, opts))) throw notFound();
+      return { ok: true };
+    },
+
+    async getPhoto(ctx) {
+      const photo = await photos.get(ctx, ctx.auth.owner, ctx.params.id);
+      if (!photo) throw notFound();
+      return photo;
+    },
+
+    async putPhoto(ctx) {
+      const out = await photos.put(ctx, ctx.auth.owner, ctx.params.id, ctx.body.data, 'user');
+      if (!out) throw notFound();
+      return { ok: true, bytes: out.bytes };
+    },
+
+    async removePhoto(ctx) {
+      if (!(await photos.remove(ctx, ctx.auth.owner, ctx.params.id))) throw notFound();
+      return { ok: true };
+    }
+  };
 }
 
 async function revertTemplate(ctx) {
@@ -98,46 +123,45 @@ async function ackTemplate(ctx) {
   return { ok: true };
 }
 
-async function getPhoto(ctx) {
-  const photo = await photos.get(ctx, ctx.auth.user.id, ctx.params.id);
-  if (!photo) throw notFound();
-  return photo;
-}
-
-async function putPhoto(ctx) {
-  const out = await photos.put(ctx, ctx.auth.user.id, ctx.params.id, ctx.body.data, 'user');
-  if (!out) throw notFound();
-  return { ok: true, bytes: out.bytes };
-}
-
-async function deletePhoto(ctx) {
-  if (!(await photos.remove(ctx, ctx.auth.user.id, ctx.params.id))) throw notFound();
-  return { ok: true };
+/**
+ * Registers one set of template and photo routes under `prefix`, guarded by
+ * `auth`. Every route works only inside the owner's own folder
+ * (`ctx.auth.owner`), so an id of someone else's template answers 404.
+ * Writes are limited per account (429 rate_limited) and by the content
+ * share of the monthly write budget (503 service_paused). Bodies never
+ * accept cheque content: unknown fields are refused.
+ *
+ * With `workspace: true` (the admin's own workspace) the directory's
+ * template count is not touched, and there is no revert or ack: workspace
+ * templates never carry an admin origin tag.
+ * @param {{ add: Function }} router
+ * @param {{ prefix: string, auth: string, workspace?: boolean }} options
+ */
+export function registerTemplateRoutes(router, { prefix, auth, workspace = false }) {
+  const h = handlers(workspace ? { directory: false } : {});
+  // Every route that writes is limited per account and stops before the
+  // monthly write budget is spent, so sign-in always keeps some of it.
+  const WRITE = { auth, userRateGroup: 'writes', writeBudget: 'content' };
+  const READ = { auth, userRateGroup: 'reads' };
+  router.add('GET', prefix, h.list, READ);
+  router.add('POST', prefix, h.create, { ...WRITE, fields: ['name', 'fields', 'nudge'] });
+  router.add('GET', prefix + '/:id', h.get, READ);
+  router.add('PUT', prefix + '/:id', h.save, { ...WRITE, fields: ['baseRev', 'name', 'fields', 'nudge'] });
+  router.add('DELETE', prefix + '/:id', h.remove, WRITE);
+  if (!workspace) {
+    router.add('POST', prefix + '/:id/revert', revertTemplate, { ...WRITE, fields: ['baseRev'] });
+    router.add('POST', prefix + '/:id/ack', ackTemplate, { ...WRITE, fields: [] });
+  }
+  router.add('GET', prefix + '/:id/photo', h.getPhoto, READ);
+  router.add('PUT', prefix + '/:id/photo', h.putPhoto, { ...WRITE, fields: ['data'], bodyLimit: LIMITS.photoBodyLimit });
+  router.add('DELETE', prefix + '/:id/photo', h.removePhoto, WRITE);
 }
 
 /**
- * Registers the template and photo routes (SPEC 9.4). Every route needs a
- * user session and works only inside that user's own folder, so an id of
- * someone else's template answers 404. Writes are limited per account
- * (429 rate_limited) and by the content share of the monthly write budget
- * (503 service_paused). Bodies never accept cheque content:
- * unknown fields are refused.
+ * Registers the user's template and photo routes (SPEC 9.4) under
+ * /templates with the user guard.
  * @param {{ add: Function }} router
  */
 export function registerRoutes(router) {
-  const USER = { auth: 'user' };
-  // Every route that writes is limited per account and stops before the
-  // monthly write budget is spent, so sign-in always keeps some of it.
-  const WRITE = { ...USER, userRateGroup: 'writes', writeBudget: 'content' };
-  const READ = { ...USER, userRateGroup: 'reads' };
-  router.add('GET', '/templates', listTemplates, READ);
-  router.add('POST', '/templates', createTemplate, { ...WRITE, fields: ['name', 'fields', 'nudge'] });
-  router.add('GET', '/templates/:id', getTemplate, READ);
-  router.add('PUT', '/templates/:id', saveTemplate, { ...WRITE, fields: ['baseRev', 'name', 'fields', 'nudge'] });
-  router.add('DELETE', '/templates/:id', deleteTemplate, WRITE);
-  router.add('POST', '/templates/:id/revert', revertTemplate, { ...WRITE, fields: ['baseRev'] });
-  router.add('POST', '/templates/:id/ack', ackTemplate, { ...WRITE, fields: [] });
-  router.add('GET', '/templates/:id/photo', getPhoto, READ);
-  router.add('PUT', '/templates/:id/photo', putPhoto, { ...WRITE, fields: ['data'], bodyLimit: LIMITS.photoBodyLimit });
-  router.add('DELETE', '/templates/:id/photo', deletePhoto, WRITE);
+  registerTemplateRoutes(router, { prefix: '/templates', auth: 'user' });
 }

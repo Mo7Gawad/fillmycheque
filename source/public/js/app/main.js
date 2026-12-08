@@ -10,10 +10,12 @@ import { clearFieldError, markFieldError, showError, showStatus } from '../lib/s
 import { createBanners } from './banners.js';
 import { DEFAULT_FIELDS, FIELD_KEYS, createCheque, figures } from './cheque.js';
 import { LAST_INPUT_KEY, TOGGLES_KEY, forgetChequeDetails, userTag } from './device-data.js';
+import { isWorkspace, paths } from './endpoints.js';
 import { createOfflineWatch } from './offline.js';
 import * as photoDb from './photo-db.js';
 import { createPhotoCard } from './photos.js';
 import { createPositions } from './positions.js';
+import { createPrintReporter } from './print-report.js';
 import { createTemplates } from './templates.js';
 import { createWordsEditor, parseAmount } from './words.js';
 
@@ -65,12 +67,10 @@ setInterval(async () => {
 setApiHooks({
   onSignedOut() {
     if (flags.booting) {
-      window.location.replace('/');
+      window.location.replace(paths.home);
       return;
     }
-    flags.signedOut = true;
-    banners.signedOut();
-    writableChanged();
+    markSignedOut();
   },
   onPaused() {
     flags.paused = true;
@@ -87,6 +87,14 @@ setApiHooks({
     }
   }
 });
+
+/** Shows the signed-out banner; what was typed stays on the page. */
+function markSignedOut() {
+  if (flags.signedOut) return;
+  flags.signedOut = true;
+  banners.signedOut(paths.home);
+  writableChanged();
+}
 
 const canWrite = () => !offline.isOffline() && !flags.signedOut && !flags.paused && !flags.allowanceUsed;
 
@@ -183,11 +191,19 @@ const photos = createPhotoCard({
 });
 
 // ---------- Printing (same checks and behaviour as the offline tool) ----------
+// Completed print dialogs are counted per day for the service statistics
+// (numbers only; nothing typed on the cheque is sent).
+const printReports = createPrintReporter({
+  storage,
+  send: (days) => api('POST', paths.prints, { days }, { keepalive: true, quiet: true })
+});
+
 function testPrint() {
   positions.setLocked(true);
   document.body.classList.add('guide');
   render(true);
   setTimeout(() => {
+    printReports.arm('test');
     window.print();
     document.body.classList.remove('guide');
     render();
@@ -245,6 +261,7 @@ function printCheque() {
   }
   hlField = null;
   positions.setLocked(true);
+  printReports.arm('real');
   window.print();
 }
 
@@ -401,8 +418,10 @@ function clearForm() {
  */
 async function logout() {
   setMenu(false);
+  // Unsent print counts go first, while the session still works.
+  await printReports.flush();
   try {
-    await api('POST', '/api/auth/logout');
+    await api('POST', paths.logout);
   } catch (err) {
     if (err.error === 'offline') {
       offline.markOffline();
@@ -416,7 +435,7 @@ async function logout() {
     // Any other answer (already signed out included) ends the session here too.
   }
   forgetChequeDetails(storage);
-  window.location.replace('/');
+  window.location.replace(paths.home);
 }
 $('menu-logout').addEventListener('click', logout);
 
@@ -460,8 +479,12 @@ async function showProfile(param) {
   }
 }
 
+// The admin's own workspace has no user profile (the admin's is in the console).
+const views = { main: $('view-main'), templates: $('view-templates') };
+if (!isWorkspace) views.profile = $('view-profile');
+
 router = createHashRouter({
-  views: { main: $('view-main'), templates: $('view-templates'), profile: $('view-profile') },
+  views,
   defaultView: 'main',
   onChange(name, param) {
     setMenu(false);
@@ -481,10 +504,10 @@ router = createHashRouter({
 // ---------- Start ----------
 async function boot() {
   try {
-    me = await api('GET', '/api/me');
+    me = await api('GET', paths.me);
   } catch (err) {
     if (err.status === 401) {
-      window.location.replace('/');
+      window.location.replace(paths.home);
       return;
     }
     if (err.error === 'offline') offline.markOffline();
@@ -494,11 +517,26 @@ async function boot() {
   if (me) {
     accountTag = userTag(me.id);
     photoDb.setOwner(accountTag);
+    printReports.setTag(accountTag);
     $('me-email').textContent = me.email;
     $('me-email-narrow').textContent = me.email;
     setActivityBadge(me.activityUnread);
     if (me.saveAllowance) {
       flags.allowanceUsed = banners.allowance(me.saveAllowance);
+    }
+    if (isWorkspace) {
+      // Loaded only on the admin's workspace page.
+      try {
+        const workspace = await import('./workspace.js');
+        workspace.startWorkspace({ me, onExpired: markSignedOut });
+      } catch {
+        // Without the module the page still says whose templates these are.
+        const main = $('main');
+        main.insertBefore(h('div', { class: 'workspace-banner', role: 'region', 'aria-label': 'Admin workspace' },
+          h('p', { class: 'workspace-banner__text' }, h('strong', null, 'My cheques (admin workspace)'),
+            ' · your own templates, not a user’s account. ', h('a', { href: '/admin' }, 'Back to admin console'))), main.firstChild);
+        showError($('tpl-msg'), { error: 'offline' });
+      }
     }
   }
   document.body.classList.remove('is-booting');
@@ -510,6 +548,16 @@ async function boot() {
   else {
     templates.showUnavailable();
     templates.writableChanged();
+  }
+}
+
+// The admin's workspace page never shows the user's profile or activity
+// items, not even while it starts.
+if (isWorkspace) {
+  document.body.classList.add('is-workspace');
+  for (const id of ['menu-profile', 'menu-activity']) {
+    const el = $(id);
+    if (el) el.remove();
   }
 }
 

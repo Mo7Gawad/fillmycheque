@@ -170,6 +170,58 @@
   flex: 0 0 auto;
 }
 
+/* ---------- Admin workspace (the admin's own templates) ---------- */
+/* Neutral accent, unlike the red support-mode banner of the console. */
+.workspace-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.workspace-banner__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.workspace-banner__text {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+.workspace-banner__session {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.workspace-banner__warn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--accent);
+  color: var(--warning-ink);
+  font-weight: 600;
+}
+
+.workspace-banner__warn[hidden] {
+  display: none;
+}
+
+@media (max-width: 639.98px) {
+  .workspace-banner__row .btn {
+    flex: 1 1 100%;
+    min-height: var(--tap);
+  }
+}
+
 /* ---------- Template bar ---------- */
 .tplbar {
   padding: 12px 16px;

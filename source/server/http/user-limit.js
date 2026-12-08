@@ -18,6 +18,11 @@ export const DEFAULT_USER_LIMITS = Object.freeze({
   reads: Object.freeze([
     Object.freeze({ windowMs: MINUTE, limit: LIMITS.userReadsPerMinute }),
     Object.freeze({ windowMs: DAY, limit: LIMITS.userReadsPerDay })
+  ]),
+  // Print reports (SPEC 9.9): one per print session is enough.
+  reports: Object.freeze([
+    Object.freeze({ windowMs: 60 * MINUTE, limit: LIMITS.printReportsPerHour }),
+    Object.freeze({ windowMs: DAY, limit: LIMITS.printReportsPerDay })
   ])
 });
 
@@ -47,7 +52,9 @@ export function adminWriteAllowance(limit = LIMITS.blobWriteLimit) {
 }
 
 /**
- * The monthly allowance of one limiter principal ('admin' or 'u:<id>').
+ * The monthly allowance of one limiter principal ('admin', 'ws' or
+ * 'u:<id>'). The admin's own workspace ('ws') gets the same share as one
+ * user.
  * @param {string} principal
  * @param {number} maxUsers
  * @returns {number}

@@ -275,7 +275,8 @@ describe('daily job', () => {
     await runCron(t);
     const state = (await t.ctx.secureStore.getJson(CRON_PATH)).value;
     const nowIso = new Date(t.clock.now()).toISOString();
-    assert.deepEqual(state, { v: 1, lastRunAt: nowIso, lastDigestAt: nowIso });
+    // statsMonth: the month's analytics sweep ran (saved with the same write).
+    assert.deepEqual(state, { v: 1, lastRunAt: nowIso, lastDigestAt: nowIso, statsMonth: nowIso.slice(0, 7) });
     t.clock.advance(HOUR);
     await runCron(t);
     const later = (await t.ctx.secureStore.getJson(CRON_PATH)).value;

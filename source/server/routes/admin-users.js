@@ -10,6 +10,7 @@ import { sendQuietly } from '../auth/user-account.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
 import * as adminAccount from '../repo/admin-account.js';
+import { countEvent } from '../repo/analytics.js';
 import * as directory from '../repo/directory.js';
 import * as emailIndex from '../repo/email-index.js';
 import { otpPath } from '../repo/otp.js';
@@ -155,6 +156,7 @@ async function invite(ctx) {
     action: 'user.invited', userId: user.id, userEmail: email,
     detail: mailSent ? 'Invitation sent' : 'Account created; the invitation email could not be sent'
   });
+  countEvent(ctx, 'iv');
   return { ok: true, id: user.id, mailSent };
 }
 
@@ -162,6 +164,7 @@ async function approve(ctx) {
   const nowIso = new Date(ctx.now).toISOString();
   const user = await transition(ctx, ctx.params.id, 'pending', (u) => ({ ...u, status: 'active', approvedAt: nowIso }));
   // The name was typed by the requester, so it is not put in the email.
+  countEvent(ctx, 'ap');
   const mailSent = await sendQuietly(ctx, 'approved', user.email, {});
   await auditQuietly(ctx, {
     action: 'user.approved', userId: user.id, userEmail: user.email,
@@ -184,6 +187,7 @@ async function reject(ctx) {
   await emailIndex.release(ctx, user.email, user.id);
   await ctx.secureStore.delete(otpPath(user.id));
   await directory.removeEntry(ctx, user.id);
+  countEvent(ctx, 'rj');
   await auditQuietly(ctx, { action: 'user.rejected', userId: user.id, userEmail: user.email, detail: 'Access request declined' });
   return { ok: true };
 }
@@ -213,6 +217,7 @@ async function remove(ctx) {
   const typed = typeof ctx.body.confirmEmail === 'string' ? ctx.body.confirmEmail.trim().normalize('NFC').toLowerCase() : '';
   if (!typed || typed !== user.email) throw new HttpError(400, 'confirm_mismatch');
   await deleteUserData(ctx, user);
+  countEvent(ctx, 'rm');
   await dropSupportFor(ctx, user.id);
   await auditQuietly(ctx, { action: 'user.removed', userId: user.id, userEmail: user.email, detail: 'Account and all its data deleted' });
   return { ok: true };

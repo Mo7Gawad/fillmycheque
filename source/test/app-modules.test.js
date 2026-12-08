@@ -9,11 +9,14 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { activeKey, draftKey, forgetChequeDetails, LAST_INPUT_KEY, TOGGLES_KEY, userTag } from '../public/js/app/device-data.js';
+import { endpointsFor, isWorkspace, paths } from '../public/js/app/endpoints.js';
 import { isOwnPhoto } from '../public/js/app/photo-db.js';
 import { fitDimensions, QUALITIES } from '../public/js/app/photos.js';
 import { describeEdits, nudgeRangeText, r2, rangeText, samePositions, snapshot } from '../public/js/app/positions.js';
 import { CUSTOM_WORDS_KEY } from '../public/js/app/words.js';
 import { cleanName, freeName, originText, savedAgo } from '../public/js/app/templates.js';
+import { leftText, sessionFrom, sessionStatus } from '../public/js/app/workspace.js';
+import { LIMITS } from '../public/js/shared/limits.js';
 import { validFields, validNudge, validTemplateName } from '../server/validate.js';
 
 const APP_JS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'js', 'app');
@@ -207,5 +210,74 @@ describe('app styles', () => {
     const html = readFileSync(path.join(APP_JS, '..', '..', 'app.html'), 'utf8');
     const pairs = html.match(/<div class="nudge__pair">\s*<label[^>]*for="n[xy]"[^>]*>[^<]*<\/label>\s*<input[^>]*id="n[xy]"/g) || [];
     assert.equal(pairs.length, 2);
+  });
+});
+
+describe('admin workspace page', () => {
+  const html = readFileSync(path.join(APP_JS, '..', '..', 'app.html'), 'utf8');
+
+  it('maps the API paths for a user and for the admin workspace', () => {
+    const user = endpointsFor('/app');
+    assert.equal(user.isWorkspace, false);
+    assert.equal(user.me, '/api/me');
+    assert.equal(user.logout, '/api/auth/logout');
+    assert.equal(user.home, '/');
+    assert.equal(user.templates(), '/api/templates');
+    assert.equal(user.templates('abc'), '/api/templates/abc');
+    assert.equal(user.templates('abc', 'photo'), '/api/templates/abc/photo');
+    const ws = endpointsFor('/admin/workspace');
+    assert.equal(ws.isWorkspace, true);
+    assert.equal(ws.me, '/api/admin/workspace/me');
+    assert.equal(ws.logout, '/api/admin/logout');
+    assert.equal(ws.home, '/admin');
+    assert.equal(ws.templates(), '/api/admin/workspace/templates');
+    assert.equal(ws.templates('abc', 'photo'), '/api/admin/workspace/templates/abc/photo');
+    // Only the exact page path opens the workspace.
+    assert.equal(endpointsFor('/admin/workspace/x').isWorkspace, false);
+    assert.equal(endpointsFor('/admin').isWorkspace, false);
+    // Outside a browser the user's paths are used.
+    assert.equal(isWorkspace, false);
+    assert.equal(paths.me, '/api/me');
+  });
+
+  it('keeps the user page free of admin workspace code and links', () => {
+    assert.doesNotMatch(html, /\/admin|workspace/i);
+    const main = readFileSync(path.join(APP_JS, 'main.js'), 'utf8');
+    // The workspace module is loaded only on the workspace page.
+    assert.doesNotMatch(main, /^import[^;]*workspace\.js/m);
+    assert.match(main, /import\('\.\/workspace\.js'\)/);
+    // The user items are gone at once, and the banner matches the console's "My cheques".
+    assert.match(main, /if \(isWorkspace\) \{\s+document\.body\.classList\.add\('is-workspace'\)/);
+    const ws = readFileSync(path.join(APP_JS, 'workspace.js'), 'utf8');
+    assert.match(ws, /My cheques \(admin workspace\)/);
+    // The idle warning never takes the focus away from the cheque form.
+    assert.doesNotMatch(ws, /stayBtn\.focus\(/);
+    for (const file of ['main.js', 'templates.js', 'photos.js']) {
+      const code = readFileSync(path.join(APP_JS, file), 'utf8');
+      assert.doesNotMatch(code, /'\/api\/(templates|me)/, file + ' builds API paths with endpoints.js');
+    }
+  });
+
+  it('times the admin session like the console', () => {
+    assert.equal(leftText(30 * 1000), 'under a minute');
+    assert.equal(leftText(8 * 60000), '8 min');
+    assert.equal(leftText(192 * 60000), '3 h 12 min');
+    const start = Date.UTC(2026, 11, 8, 9, 0, 0);
+    // The server clock is 2 s ahead of this browser.
+    const s = sessionFrom({
+      sessionEndsAt: new Date(start + 2000 + 4 * 3600000).toISOString(),
+      idleEndsAt: new Date(start + 2000 + LIMITS.adminIdleTtl).toISOString()
+    }, start);
+    assert.equal(s.offset, 2000);
+    assert.deepEqual(sessionStatus(s, start + 60000), { over: false, line: 'Session ends in 3 h 59 min', warn: '', offerStay: false });
+    const idle = sessionStatus(s, start + 26 * 60000);
+    assert.equal(idle.offerStay, true);
+    assert.match(idle.warn, /signed out in 4 min/);
+    assert.equal(sessionStatus(s, start + 30 * 60000).over, true);
+    s.lastActivity = start + 4 * 3600000 - 3 * 60000;
+    const end = sessionStatus(s, start + 4 * 3600000 - 2 * 60000);
+    assert.equal(end.offerStay, false);
+    assert.match(end.warn, /4-hour limit/);
+    assert.equal(sessionStatus(s, start + 4 * 3600000 + 2000).over, true);
   });
 });

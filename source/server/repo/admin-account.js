@@ -4,7 +4,7 @@
  */
 
 import { newLock } from '../auth/lockout.js';
-import { isId } from '../crypto/ids.js';
+import { isId, newId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
 import { PreconditionFailedError } from '../storage/store.js';
 
@@ -159,7 +159,9 @@ export function normaliseAccount(account) {
     sessionVersion: Number.isInteger(a.sessionVersion) && a.sessionVersion > 0 ? a.sessionVersion : 1,
     sessions: cleanSessions(a.sessions),
     lock: cleanLock(a.lock),
-    createdAt: isoOrNull(a.createdAt)
+    createdAt: isoOrNull(a.createdAt),
+    // Owner id of the admin's own templates and photos (SPEC 9.8).
+    workspaceId: isId(a.workspaceId) ? a.workspaceId : null
   };
 }
 
@@ -243,4 +245,20 @@ export async function replace(ctx, account, etag) {
   const clean = normaliseAccount(account);
   const out = await ctx.secureStore.putJson(ADMIN_ACCOUNT_PATH, clean, { ifMatch: etag });
   return { account: clean, etag: out.etag };
+}
+
+/**
+ * Returns the owner id of the admin's own workspace (templates/<id>/ and
+ * photos/<id>/), creating it on first use with one conditional write. When
+ * two requests race, the id written first wins and both return it. The id
+ * never has a user file, so it can never pass the user guard.
+ * @param {{ secureStore: object }} ctx
+ * @param {{ account: object, etag: string }} found admin record just read
+ * @returns {Promise<{ workspaceId: string, account: object, etag: string }>}
+ */
+export async function ensureWorkspaceId(ctx, found) {
+  if (found.account.workspaceId) return { workspaceId: found.account.workspaceId, account: found.account, etag: found.etag };
+  const out = await update(ctx, (a) => (a.workspaceId ? undefined : { ...a, workspaceId: newId() }), { from: found });
+  if (!out || !out.account.workspaceId) throw new HttpError(401, 'signed_out');
+  return { workspaceId: out.account.workspaceId, account: out.account, etag: out.etag };
 }

@@ -13,15 +13,27 @@ function cleanState(value) {
   return {
     v: 1,
     lastRunAt: isoOrNull(value && value.lastRunAt),
-    lastDigestAt: isoOrNull(value && value.lastDigestAt)
+    lastDigestAt: isoOrNull(value && value.lastDigestAt),
+    // Month (yyyy-mm) of the last analytics sweep (SPEC 11, step 'stats').
+    statsMonth: value && typeof value.statsMonth === 'string' && /^\d{4}-\d{2}$/.test(value.statsMonth) ? value.statsMonth : null
   };
+}
+
+/**
+ * Reads the daily job state.
+ * @param {{ secureStore: object }} ctx
+ * @returns {Promise<{ v: 1, lastRunAt: string|null, lastDigestAt: string|null, statsMonth: string|null }>}
+ */
+export async function getCronState(ctx) {
+  const record = await ctx.secureStore.getJson(CRON_PATH);
+  return cleanState(record ? record.value : null);
 }
 
 /**
  * Updates the daily job state. Only the given times change; the write is
  * conditional on the version just read, so two runs cannot lose a time.
  * @param {{ secureStore: object }} ctx
- * @param {{ lastRunAt?: string, lastDigestAt?: string }} patch
+ * @param {{ lastRunAt?: string, lastDigestAt?: string, statsMonth?: string }} patch
  * @returns {Promise<void>}
  */
 export async function updateCronState(ctx, patch) {
@@ -29,6 +41,7 @@ export async function updateCronState(ctx, patch) {
     const state = cleanState(current);
     if (patch.lastRunAt !== undefined) state.lastRunAt = isoOrNull(patch.lastRunAt);
     if (patch.lastDigestAt !== undefined) state.lastDigestAt = isoOrNull(patch.lastDigestAt);
+    if (patch.statsMonth !== undefined) state.statsMonth = patch.statsMonth;
     return state;
   });
 }

@@ -18,7 +18,7 @@ function partsToNodes(parts) {
  * it can be replaced or removed on its own.
  * @param {HTMLElement} container
  * @returns {{ set: (key: string, banner: { kind: string, parts: Array<string|Node|{strong: string}>, actions?: Node[] }) => void,
- *   remove: (key: string) => void, has: (key: string) => boolean, signedOut: () => void, paused: () => void,
+ *   remove: (key: string) => void, has: (key: string) => boolean, signedOut: (href?: string) => void, paused: () => void,
  *   allowance: (info: object|null) => boolean, offline: (on: boolean, templateOpen?: boolean) => void }}
  */
 export function createBanners(container) {
@@ -54,13 +54,16 @@ export function createBanners(container) {
     set,
     remove,
     has: (key) => shown.has(key),
-    /** "You've been signed out…" with a way back to the sign-in page. */
-    signedOut() {
+    /**
+     * "You've been signed out…" with a way back to the sign-in page.
+     * @param {string} [href] sign-in page
+     */
+    signedOut(href = '/') {
       const { kind, parts } = describeError('signed_out');
       set('signedOut', {
         kind,
         parts,
-        actions: [h('a', { class: 'btn btn-primary btn-sm', href: '/' }, 'Sign in again')]
+        actions: [h('a', { class: 'btn btn-primary btn-sm', href }, 'Sign in again')]
       });
     },
     /** "Saving is paused until next month…" */

@@ -24,6 +24,18 @@ original offline single-file Cheque Printer, and prints identically to it
   save as a new version (default) or overwrite with a 30-day revert. Changes
   carry an "Added by admin" badge, the user is notified by email and sees
   every action in their activity list.
+- **Admin workspace ("My cheques")**: the admin prints cheques with their
+  own templates and photos (test print, calibration, save) from the console,
+  under the same admin sign-in, at `/admin/workspace`. The admin's templates
+  are kept apart from every user, are not a user account and do not count
+  towards `MAX_USERS`.
+- **Analytics** in the admin console: prints over time (real and test, by
+  day, week or month, the admin's own prints apart), active users, access
+  requests and approvals, sign-ins and failures, emails per day against the
+  daily limit, storage operations against the free monthly limits with a
+  projection, top and inactive users, templates per user and plain-word
+  insights. Counts only, never cheque details; a removed account keeps
+  only its print counts, merged without a name. Charts are SVG with text summaries and table views.
 - **Audit log** of every admin action, sign-in and lock event, filterable by
   user, action and period.
 - **Cheque photos stay on the device** (IndexedDB) by default. Per template,
@@ -102,10 +114,11 @@ source/
     http/               body parsing, cookies, origin guards, IP and account limiters
     mail/               relay client, development console relay, template names
     repo/               users, email index, directory, codes, templates, photos,
-                        audit, activity, admin account, metadata
-    routes/             auth, me, templates, admin-*, cron, health
+                        audit, activity, admin account, metadata, analytics
+    routes/             auth, me, templates, prints, admin-* (including the admin workspace
+                        and analytics), cron, health
     storage/            store interface, Blob / file / memory stores, encryption
-                        wrapper, write-usage counter
+                        wrapper, usage meter and analytics counters
   public/               static site (the Vercel output directory)
     *.html              sign-in, request access, set-up, reset, app, admin, admin setup, 404
     css/                base, auth, app, print and admin styles
@@ -113,8 +126,10 @@ source/
     js/shared/          limits and password policy shared with the server
     js/pages/           scripts of the sign-in, request, set-up, reset and admin setup pages
     js/app/             main app: cheque engine, amount in words, positions,
-                        templates, photos, profile, banners
-    js/admin/           admin console: sign-in, users, support mode, audit, profile
+                        templates, photos, profile, banners, API paths, print
+                        counts and the admin workspace banner
+    js/admin/           admin console: sign-in, users, support mode, analytics and
+                        SVG charts, audit, profile
     vendor/qrcode.js    QR encoder (MIT, licence header kept)
     assets/             standard cheque image and icon
   apps-script/

@@ -47,6 +47,8 @@ and remediation follow the last module, then the production deployment.
 | 9 | Admin pages (sign-in, setup with QR, users, support mode, audit, step-up) | 3, 5, 7 | yes |
 | 10 | Profile pages (user and admin) | 2, 3, 8, 9 | yes |
 | 11 | Documentation (README, LICENSE, DEPLOYMENT, SECURITY) | all | no |
+| 12 | Admin workspace ("My cheques"): the admin's own templates and photos on the print page under the admin sign-in (SPEC 9.8) | 4, 8, 9 | yes |
+| 13 | Analytics: print reports from the print page, counters in the monthly usage files, anonymising on removal, the monthly sweep and the console's Analytics view with accessible SVG charts (SPEC 9.9, 9.10) | 5, 6, 8, 9, 12 | yes |
 
 ## 3. Review gates
 

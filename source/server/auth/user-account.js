@@ -6,6 +6,7 @@
 import { newId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
 import { MailUnavailableError } from '../mail/relay-client.js';
+import { countEvent, markActive } from '../repo/analytics.js';
 import * as directory from '../repo/directory.js';
 import { updateUser } from '../repo/users.js';
 import { monthOf } from '../storage/usage.js';
@@ -50,7 +51,10 @@ export async function recordUserFailure(ctx, from, now) {
     if (!saved) return { blocked: null, retryAfter: 0 };
     if (outcome.warn) await sendQuietly(ctx, 'account_locked', saved.user.email, {});
   }
-  return checkLock(outcome.lock, now);
+  const state = checkLock(outcome.lock, now);
+  countEvent(ctx, 'sf');
+  if (state.blocked) countEvent(ctx, 'sl');
+  return state;
 }
 
 /**
@@ -110,6 +114,8 @@ export async function signInOnDevice(ctx, req, res, userId, now, opts = {}) {
   // The account was blocked or removed between the steps.
   if (!saved || inactive) throw new HttpError(410, 'flow_expired');
   ctx.sessions.issueUserSession(res, saved.user, sid, now);
+  countEvent(ctx, 'si');
+  markActive(ctx, saved.user.id);
   if (!sameUtcDay(previousSignin, nowIso)) {
     try {
       await directory.upsertEntry(ctx, directory.entryFromUser(saved.user));

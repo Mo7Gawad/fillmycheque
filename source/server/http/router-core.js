@@ -45,9 +45,12 @@ const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 /**
  * The account a guard returned, as a limiter key: the user id for user
  * sessions, a fixed key for the single admin account. The admin key has its
- * own monthly allowance (adminWriteAllowance), larger than a user's.
+ * own monthly allowance (adminWriteAllowance), larger than a user's. The
+ * admin's own workspace is a separate key ('ws') with a user's allowance,
+ * so workspace work and support work never use up each other's share.
  */
 function principalOf(auth) {
+  if (auth && auth.workspace === true) return 'ws';
   if (auth && auth.user && typeof auth.user.id === 'string') return 'u:' + auth.user.id;
   if (auth && auth.account) return 'admin';
   return null;
@@ -104,7 +107,8 @@ export function parseRoute(route) {
  * - `opts.fields`: allowed top-level body fields (others give 400);
  * - `opts.bodyLimit`: maximum body size in bytes (default 64 KB);
  * - `opts.rateGroup`: per-IP limiter group ('auth' or 'default');
- * - `opts.userRateGroup`: per-account limiter group ('writes' or 'reads'),
+ * - `opts.userRateGroup`: per-account limiter group ('writes', 'reads' or
+ *   'reports'),
  *   checked after the guard; needs `opts.auth`. Storage writes made by a
  *   'writes' route are charged to the account in the usage meter;
  * - `opts.writeBudget`: 'content' for routes that write templates, photos

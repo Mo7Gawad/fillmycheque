@@ -142,7 +142,9 @@
         </a>
         <nav class="admin-nav" aria-label="Admin">
           <a href="#users" data-nav="users">Users</a>
+          <a href="#analytics" data-nav="analytics">Analytics</a>
           <a href="#audit" data-nav="audit">Audit log</a>
+          <a href="/admin/workspace">My cheques<span class="sr-only"> (opens the print page)</span></a>
           <a href="#profile" data-nav="profile">Profile</a>
         </nav>
         <span class="admin-session" id="session-left" aria-live="off"></span>
@@ -178,6 +180,9 @@
 
       <!-- Support mode (built by support.js) -->
       <section id="view-support" class="view" aria-labelledby="support-title" hidden></section>
+
+      <!-- Analytics (built by analytics.js) -->
+      <section id="view-analytics" class="view analytics" aria-labelledby="analytics-title" hidden></section>
 
       <!-- Audit log -->
       <section id="view-audit" class="view" aria-labelledby="audit-title" hidden>

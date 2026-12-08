@@ -175,7 +175,16 @@ async function recordViewOnce(ctx, sup, key, write) {
  * otherwise) and reads that user fresh, so permission changes the user
  * makes while the admin is working apply at once.
  */
+/**
+ * The admin's own workspace is never a support target: it has no user
+ * file, and this check keeps it so even if one were ever created.
+ */
+function notWorkspace(ctx, uid) {
+  if (ctx.auth.account.workspaceId && uid === ctx.auth.account.workspaceId) throw new HttpError(404, 'not_found');
+}
+
 async function requireSupport(ctx) {
+  notWorkspace(ctx, ctx.params.uid);
   const sup = currentSupport(ctx);
   if (!sup || sup.uid !== ctx.params.uid) throw supportNotStarted();
   const { user } = await loadUser(ctx, sup.uid);
@@ -232,6 +241,7 @@ function supportNote(value) {
 }
 
 async function start(ctx) {
+  notWorkspace(ctx, ctx.params.uid);
   const { user } = await loadUser(ctx, ctx.params.uid);
   // Only active accounts: pending requests have no templates, and blocked
   // users are not helped (nor emailed) until they are unblocked.

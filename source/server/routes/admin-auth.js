@@ -137,7 +137,8 @@ async function setupStart(ctx) {
     sessionVersion: 1,
     sessions: [],
     lock: newLock(),
-    createdAt: nowIso
+    createdAt: nowIso,
+    workspaceId: found ? found.account.workspaceId : null
   };
   // Setup can be restarted until the first code is confirmed.
   const saved = found ? await adminAccount.replace(ctx, account, found.etag) : await adminAccount.create(ctx, account);

@@ -4,6 +4,7 @@
  */
 
 import * as activity from './activity.js';
+import { anonymiseAccount } from './analytics.js';
 import * as directory from './directory.js';
 import * as emailIndex from './email-index.js';
 import { otpPath } from './otp.js';
@@ -22,7 +23,8 @@ import { deleteUser, getUser, updateUser } from './users.js';
  * pass over the content after the record is gone removes anything a request
  * that was already running managed to write; the daily job sweeps whatever
  * is still left without an account. Audit events are the admin's record and
- * are kept.
+ * are kept. The account's analytics entries are anonymised last (counts and
+ * totals stay, the key no longer says whose; SPEC 9.10).
  * @param {{ secureStore: object, config: object, log: object }} ctx
  * @param {{ id: string, email: string }} user
  * @returns {Promise<void>}
@@ -46,4 +48,10 @@ export async function deleteUserData(ctx, user) {
   // Second pass: writes of requests that were already running.
   await deleteAllForUser(ctx, user.id);
   await activity.remove(ctx, user.id);
+  try {
+    await anonymiseAccount(ctx, user.id, (fresh && fresh.user.createdAt) || user.createdAt || null);
+  } catch (err) {
+    // Best effort: the daily job's monthly sweep anonymises what is left.
+    ctx.log.warn('analytics_anonymise_failed', { uid: user.id, error: err && err.name ? err.name : 'Error' });
+  }
 }

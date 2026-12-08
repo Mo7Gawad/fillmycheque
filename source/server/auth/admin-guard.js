@@ -16,12 +16,13 @@ import * as adminAccount from '../repo/admin-account.js';
  * On success the cookie is re-issued with a new last-activity time (the
  * absolute expiry never moves). Any failure clears the cookie and answers
  * 401 signed_out. With `fresh`, the last authenticator code must be at most
- * 10 minutes old, otherwise 403 stepup_required.
+ * 10 minutes old, otherwise 403 stepup_required. With `slide: false` the
+ * cookie is left as it is, so the request does not count as activity.
  *
  * @param {{ sessions: object, secureStore: object, config: object, clock: { now(): number } }} ctx
  * @param {import('node:http').IncomingMessage} req
  * @param {import('node:http').ServerResponse} res
- * @param {{ fresh?: boolean }} [opts]
+ * @param {{ fresh?: boolean, slide?: boolean }} [opts]
  * @returns {Promise<{ account: object, etag: string, session: object }>}
  */
 export async function requireAdmin(ctx, req, res, opts = {}) {
@@ -39,7 +40,7 @@ export async function requireAdmin(ctx, req, res, opts = {}) {
   if (account.sessionVersion !== payload.ver) throw fail();
   if (!account.sessions.some((s) => s.sid === payload.sid)) throw fail();
 
-  const session = ctx.sessions.touchAdminSession(res, payload, now);
+  const session = opts.slide === false ? payload : ctx.sessions.touchAdminSession(res, payload, now);
   if (opts.fresh && !isFresh(session, now)) throw new HttpError(403, 'stepup_required');
   return { account, etag: found.etag, session };
 }
@@ -74,11 +75,34 @@ export function updateAdminCookie(ctx, res, changes) {
 }
 
 /**
- * Registers the 'admin' and 'adminFresh' guards on the router, so routes can
- * declare `{ auth: 'admin' }` or `{ auth: 'adminFresh' }` ([fresh] routes).
+ * Requires a valid admin session (all of requireAdmin) and returns the
+ * admin's own workspace as the owner of the request (SPEC 9.8). The
+ * workspace id is created on first use. `workspace: true` makes the router
+ * charge the work to the 'ws' principal, apart from support mode.
+ * @param {object} ctx
+ * @param {import('node:http').IncomingMessage} req
+ * @param {import('node:http').ServerResponse} res
+ * @param {{ slide?: boolean }} [opts] slide: false leaves the idle time as it is
+ * @returns {Promise<{ account: object, etag: string, session: object, owner: string, workspace: true }>}
+ */
+export async function requireAdminWorkspace(ctx, req, res, opts = {}) {
+  const auth = await requireAdmin(ctx, req, res, { slide: opts.slide });
+  const { workspaceId, account, etag } = await adminAccount.ensureWorkspaceId(ctx, { account: auth.account, etag: auth.etag });
+  return { account, etag, session: auth.session, owner: workspaceId, workspace: true };
+}
+
+/**
+ * Registers the 'admin', 'adminFresh', 'adminWorkspace' and
+ * 'adminWorkspaceReport' guards on the router, so routes can declare
+ * `{ auth: 'admin' }`, `{ auth: 'adminFresh' }` ([fresh] routes),
+ * `{ auth: 'adminWorkspace' }` (the admin's own templates and photos) or
+ * `{ auth: 'adminWorkspaceReport' }` (workspace print reports, which never
+ * extend the idle time).
  * @param {{ guard: Function }} router
  */
 export function registerAdminGuard(router) {
   router.guard('admin', (ctx) => requireAdmin(ctx, ctx.req, ctx.res));
   router.guard('adminFresh', (ctx) => requireAdmin(ctx, ctx.req, ctx.res, { fresh: true }));
+  router.guard('adminWorkspace', (ctx) => requireAdminWorkspace(ctx, ctx.req, ctx.res));
+  router.guard('adminWorkspaceReport', (ctx) => requireAdminWorkspace(ctx, ctx.req, ctx.res, { slide: false }));
 }

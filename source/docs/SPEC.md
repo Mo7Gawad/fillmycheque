@@ -17,6 +17,25 @@ note under 14.1 now describes the photo picker as built (no `capture`
 attribute, see 12.3). Deployment steps and the security overview are in
 [DEPLOYMENT.md](DEPLOYMENT.md) and [SECURITY.md](SECURITY.md).
 
+Revision 1.2 (admin workspace): the admin can print cheques with their own
+templates and photos from the console ("My cheques", page `/admin/workspace`)
+under the same admin sign-in. New: `workspaceId` in the admin record
+(6.3.10), the `adminWorkspace` guard (7.2), the `ws` limiter account
+(8.3.1), the routes in 9.8, the cron orphan rule for the workspace (11),
+`endpoints.js` and `workspace.js` (12.3) and control S29.
+
+Revision 1.3 (analytics): completed print dialogs are counted (counts only,
+never cheque contents) through `POST /api/prints` and
+`POST /api/admin/workspace/prints` (9.9), and the console has an Analytics
+view (`#analytics`, 9.10) with prints over time, active users, the access
+funnel, sign-ins, emails and storage operations. The counters live in the
+existing monthly usage files (6.2, `days` and `people`) and ride the meter's
+flushes, so they add very few writes (section 3). New: `stats.js`,
+`analytics.js` (repo), `prints.js`, `admin-analytics.js`, `print-report.js`,
+the admin `analytics.js`, `analytics-model.js` and `charts.js` (section 2),
+the `reports` limiter group (8.3.1), the monthly `stats` step of the daily
+job (11), the `fmc.<tag>.prints.v1` key (12.4) and controls S30 and S31.
+
 Contents
 
 1. Scope and principles
@@ -109,24 +128,29 @@ source/
     crypto/               keys.js, envelope.js, seal.js, password.js, codes.js,
                           totp.js, base32.js, ids.js, mac.js
     storage/              store.js (interface + errors), blob-store.js,
-                          memory-store.js, file-store.js, secure-store.js, usage.js
+                          memory-store.js, file-store.js, secure-store.js, usage.js,
+                          stats.js (analytics counters in the usage files)
     repo/                 users.js, email-index.js, directory.js, otp.js,
                           templates.js, photos.js, audit.js, activity.js,
-                          admin-account.js, meta.js, code-quota.js, user-data.js
+                          admin-account.js, meta.js, code-quota.js, user-data.js,
+                          analytics.js (event counts, anonymising removed accounts)
     auth/                 sessions.js, user-guard.js, admin-guard.js,
                           lockout.js, otp-limits.js, device.js, flows.js,
                           timing.js, user-account.js, admin-factors.js
     mail/                 relay-client.js, console-relay.js, templates.js
     routes/               auth.js, me.js, templates.js, admin-auth.js,
                           admin-profile.js, admin-users.js, admin-support.js,
-                          admin-audit.js, cron.js, health.js
+                          admin-audit.js, admin-workspace.js, admin-analytics.js,
+                          prints.js, cron.js, health.js
   public/
     index.html            user sign-in (step 1 + step 2)
     request.html          request access
     setup.html            set up password (after approval or invite)
     reset.html            forgot password
-    app.html              main app (#templates, #profile views)
-    admin.html            admin sign-in and console (#users, #support, #audit, #profile)
+    app.html              main app (#templates, #profile views); also served at
+                          /admin/workspace as the admin's own workspace
+    admin.html            admin sign-in and console (#users, #support, #analytics, #audit, #profile;
+                          "My cheques" links to /admin/workspace)
     admin-setup.html      one-time admin setup (served at /admin/setup)
     404.html
     robots.txt            Disallow: /
@@ -139,9 +163,11 @@ source/
                           admin-setup.js
     js/app/               main.js, cheque.js (V1 port), words.js, positions.js,
                           templates.js, photos.js, photo-db.js, profile.js,
-                          banners.js, offline.js
+                          banners.js, offline.js, endpoints.js, workspace.js,
+                          print-report.js
     js/admin/             main.js, signin.js, users.js, support.js, audit.js,
-                          profile.js, stepup.js, meters.js
+                          profile.js, stepup.js, meters.js, analytics.js,
+                          analytics-model.js, charts.js
     vendor/               qrcode.js (MIT, licence header kept; upstream SHA-256 recorded in the header and checked by a test)
     assets/               cheque-enbd.jpg (sanitised standard cheque image), icons
   apps-script/
@@ -168,9 +194,9 @@ is also reachable directly at `/api/router?__route=...`; the function cannot
 tell that form from the rewrite, so the Firewall rule (DEPLOYMENT.md section 7)
 matches every `POST` under `/api/` rather than named auth paths.
 
-Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrite
-`/admin/setup -> /admin-setup` (clean URL; a `.html` destination 404s on Vercel with cleanUrls). Pages are therefore `/`, `/request`,
-`/setup`, `/reset`, `/app`, `/admin`, `/admin/setup`.
+Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrites
+`/admin/setup -> /admin-setup` and `/admin/workspace -> /app` (clean URLs; a `.html` destination 404s on Vercel with cleanUrls). Pages are therefore `/`, `/request`,
+`/setup`, `/reset`, `/app`, `/admin`, `/admin/setup`, `/admin/workspace`.
 
 ---
 
@@ -185,6 +211,7 @@ Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrite
 | Blob storage | 1 GB | photos max 400 KB, max 20 templates per user, max `MAX_USERS` users |
 | Blob writes (advanced ops) | about 2,000 / month | writes only when state changes; unknown emails cause no write; counters written only on failures |
 | Blob reads | about 10,000 / month | one read per authenticated request for the session check; template list served from one index file |
+| Analytics | inside the Blob budgets above | counters ride the usage meter's flushes (no write of their own); a print report flushes at most once a minute and 6 times an hour per instance, and not above 70 % of the month's writes; the analytics page writes nothing and reads the directory plus one file per month (closed months cached an hour) |
 | Gmail (consumer) | about 100 emails / day | code sent only after a correct password; per-account limits; relay keeps a reserve of 10 for security notices and the admin digest |
 
 When Blob reports the store is suspended or over quota
@@ -399,7 +426,20 @@ Implementations:
   own. Writes made by a signed-in account's request are also counted per
   account (`accounts`, at most 500 entries), which carries the per-account
   monthly allowance (8.3.1) across instances and cold starts. Shown as
-  "approx." in the admin meters; failures are ignored.
+  "approx." in the admin meters; failures are ignored. The same file holds
+  the analytics counters (`stats.js`, 9.10): passive events (sign-ins,
+  requests, emails, daily activity) are buffered and ride the next flush;
+  a print report (9.9) is flushed at once when the instance's last flush is
+  at least 60 s old (`LIMITS.printFlushGap`), fewer than 6 report flushes
+  ran in the last hour (`LIMITS.printFlushesPerHour`), the reporting
+  account had fewer than 2 immediate flushes that UTC day in the instance
+  (`LIMITS.printInstantFlushesPerDay`), its monthly write allowance (8.3.1)
+  is not used up and the month's writes are below the content share
+  (70 %); the flush write is charged to that account's allowance. Otherwise
+  the report waits for the next normal flush. Each flush adds its own writes and reads to the day (`w`, `r`).
+  Unflushed passive counts are dropped when the UTC month changes (like the
+  operation counts); print counts are kept per month and written to their
+  own month's file.
 
 ### 6.2 Object paths
 
@@ -412,16 +452,16 @@ contains an email, a name or a template name.
 | `emails/<emailMac>.enc` | `{ "userId": "..." }` | user created (create-only), email changed, user deleted |
 | `meta/directory.enc` | admin user list cache | user created / status / name / email / perms change, first sign-in of the day, template count change |
 | `otp/<userId>.enc` | one code slot per purpose + send logs | code sent, wrong code, code used |
-| `templates/<userId>/index.enc` | template list | template create, rename, delete, admin save, revert, ack |
+| `templates/<userId>/index.enc` | template list (`<userId>` is the admin's `workspaceId` for the admin's own templates, 9.8) | template create, rename, delete, admin save, revert, ack |
 | `templates/<userId>/<tplId>.enc` | template | template save |
 | `templates/<userId>/<tplId>.prev.enc` | previous version after an admin overwrite | admin overwrite; deleted on revert or after 30 days |
 | `photos/<userId>/<tplId>.enc` | opt-in photo | photo upload / replace |
 | `activity/<userId>.enc` | admin actions on this user (last 100) | each admin action on the user |
 | `audit/<inv>_<act>_<subject>_<rand>.enc` | one audit event | each admin action, admin sign-in, lock events |
 | `admin/account.enc` | admin record | setup, sign-in, TOTP use, profile changes |
-| `meta/usage-<yyyy-mm>.enc` | `{ "writes": n, "reads": n, "accounts": { "u:<userId>": n, "admin": n }, "updatedAt": iso }` | see 6.1 |
+| `meta/usage-<yyyy-mm>.enc` | `{ "writes": n, "reads": n, "accounts": { "u:<userId>": n, "admin": n, "ws": n }, "days": { "<dd>": { counters } }, "people": { "u:<userId>" \| "admin" \| "x:merged": { "r", "t", "a", "n": { "<dd>": n } } }, "updatedAt": iso }`; never purged | see 6.1 and 9.10 |
 | `meta/unauth-codes.enc` | `{ "day": "yyyy-mm-dd", "count": n }` shared daily count of setup and reset codes | setup or reset code sent |
-| `meta/cron.enc` | `{ "lastRunAt", "lastDigestAt" }` | daily cron |
+| `meta/cron.enc` | `{ "lastRunAt", "lastDigestAt", "statsMonth" }` | daily cron |
 
 Audit file name parts: `<inv>` = `String(9999999999999 - Date.now()).padStart(13, '0')`
 so the newest sorts first in `list`; `<act>` = the short action code from
@@ -596,8 +636,16 @@ Action codes (`<act>` in the file name in brackets):
                   "sup": { "uid": "...", "id": "...", "notified": false } } ],
   "lock": { "fails": 0, "windowStart": null, "pausedUntil": null,
             "dayFails": 0, "dayStart": null, "lockedUntil": null },
-  "createdAt": "..." }
+  "createdAt": "...",
+  "workspaceId": "<22-char id> | null" }
 ```
+
+`workspaceId` is the owner id of the admin's own templates and photos
+(`templates/<workspaceId>/`, `photos/<workspaceId>/`, 9.8). It is created
+with one conditional write on the first workspace request (two racing
+requests both end with the id written first) and then never changes. No
+`users/<workspaceId>.enc`, email index entry or directory entry ever exists
+for it.
 
 `sup` is the open support session of that admin session (null when none).
 It is the server's record: the cookie's `sup` must match it (same `uid` and
@@ -670,6 +718,12 @@ the same).
 Admin: open cookie, check `exp` and `now - la <= 30 min`, read
 `admin/account.enc`, require `totp.status === 'active'`,
 `sessionVersion === ver`, and `sid` in `sessions`.
+
+Admin workspace (`adminWorkspace` guard, 9.8): every admin check above,
+then the admin record's `workspaceId` (created on first use). The guard
+returns `owner = workspaceId` and `workspace: true`; it never reads or
+changes `sup`. A user cookie can never pass it, and the workspace id can
+never pass the user guard (it has no user file).
 
 Step-up: routes marked **[fresh]** need `now - sf <= 10 min`, otherwise
 `403 {"error":"stepup_required"}`. The UI then asks for a code via
@@ -824,6 +878,22 @@ first view would pass the per-minute write limit it answers `429` instead of
 showing the content without its audit entry; when the month's budget or the
 admin's share is used up, the view is shown without being recorded (as
 before).
+
+Admin workspace: the admin's own templates and photos (9.8) are a separate
+limiter account, `ws`, with the same monthly allowance as one user (280
+with the defaults) and the user `writes` and `reads` limits. Workspace
+writes never use the admin's support share, nor the other way round, and
+the content stop at 70 % applies to them as to every user.
+
+Print reports (9.9) have their own group, `reports`, per account:
+`LIMITS.printReportsPerHour` (6) and `LIMITS.printReportsPerDay` (10)
+requests, answering `429 rate_limited` beyond. They write nothing directly
+(no `writeBudget`); the admin workspace reports under the `ws` account. A
+report flushed to storage at once (6.1) is charged one write to the
+account's monthly allowance, at most `LIMITS.printInstantFlushesPerDay` (2)
+times a UTC day per account and instance; once the allowance is used up,
+reports wait for the next normal flush instead. One account can therefore
+cause at most its allowance in report writes a month, however it sends.
 
 Signed-in reads (`GET /me`, `/me/activity`, `/templates`, `/templates/:id`,
 `/templates/:id/photo`) are limited per account to
@@ -1001,6 +1071,122 @@ Support save rules:
 | --- | --- | --- | --- |
 | GET | `/api/cron/daily` | cron | `{ ok, partial: bool, digest: bool, purged: { pending, prev, otp, audit, orphans }, reconciled: { added, removed }, reseal? }` (`reseal: { keys: { <kid>: n }, resealed, remaining }` only while `DATA_KEY_PREVIOUS` is set) |
 
+### 9.8 Admin workspace (`server/routes/admin-workspace.js`)
+
+The admin's own templates and photos, used from the print page served at
+`/admin/workspace` ("My cheques" in the console). Auth `adminWorkspace`
+(7.2): an admin session with every admin check (4 h absolute, 30 min idle,
+session version and list, `Origin` on writes), no step-up, no second
+account and no email codes. All routes work only in
+`templates/<workspaceId>/` and `photos/<workspaceId>/`, so a user's
+template id answers 404 here and a workspace template id answers 404 on
+the user routes. The workspace is not a user: it is never in the directory
+or the user list, does not count towards `MAX_USERS`, and
+`/api/admin/support/<workspaceId>/...` and `/api/admin/users/<workspaceId>/...`
+answer 404. Support mode is unchanged and independent: the admin cookie
+keeps `sup` while the workspace is used.
+
+| Method | Path | Body | Success |
+| --- | --- | --- | --- |
+| GET | `/api/admin/workspace/me` | - | `{ id: workspaceId, email, name, perms: { editPositions: true, photo: true }, sessions: [], activityUnread: 0, saveAllowance, workspace: true, sessionEndsAt, idleEndsAt }` (`reads` limit) |
+| GET, POST | `/api/admin/workspace/templates` | as 9.4 | as 9.4 |
+| GET, PUT, DELETE | `/api/admin/workspace/templates/:id` | as 9.4 | as 9.4 |
+| GET, PUT, DELETE | `/api/admin/workspace/templates/:id/photo` | as 9.4 | as 9.4 |
+
+The template and photo routes are the 9.4 handlers registered a second
+time (`registerTemplateRoutes`), with the same validation, limits and
+`writeBudget: 'content'`, charged to the `ws` account (8.3.1). There is no
+revert or ack (workspace templates never carry an admin origin tag), saves
+are recorded with `updatedBy: "user"`, and the directory's template count
+is not touched.
+
+### 9.9 Print reports (`server/routes/prints.js`)
+
+The print page counts completed print dialogs (`afterprint` after a print
+started from Print or Test print, with the checks passed; Ctrl+P is not
+counted) per UTC day in `fmc.<tag>.prints.v1` and reports them five minutes
+after the last print, when the page is hidden or closed, before log out and
+at the next start when anything is left (12.3). Browsers fire `afterprint`
+when the dialog closes, also on Cancel, so a count means "print dialog
+completed". Only counts are sent.
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| POST | `/api/prints` | user | `{ days: [ { day: "yyyy-mm-dd", r, t } ] }` | `{ ok: true }` |
+| POST | `/api/admin/workspace/prints` | adminWorkspaceReport | same | `{ ok: true }` |
+
+The workspace route's guard is `adminWorkspace` without sliding the idle
+time: a report is sent without an admin action (on hide, or five minutes
+after a print), so it never keeps the admin session alive.
+
+`days` holds 1 to 7 entries, each a different day that is today or one of
+the 6 UTC days before; days of an earlier month are ignored except on the
+first UTC day of a month; `r` (real) and `t` (test) are whole numbers from 0 to
+`LIMITS.printReportMax` (20). Anything else, including any other field,
+answers `400 invalid_input`. Limits: `reports` group (8.3.1), `Origin`
+check, body at most 4 KB. The counts are buffered by the usage meter (6.1)
+under `u:<userId>` (users, day counters `pr`/`pt`) or `admin` (the admin's
+own workspace, `ar`/`at`); when stored, at most `LIMITS.printsCountedPerDay`
+(50) prints per account and day are counted, on the stored count, so the cap
+holds across instances. One account can therefore add at most about 50
+prints a day, and such an account stands out in the top users table.
+
+### 9.10 Analytics (`server/routes/admin-analytics.js`, `server/storage/stats.js`)
+
+| Method | Path | Auth | Success |
+| --- | --- | --- | --- |
+| GET | `/api/admin/analytics?months=1..36\|all` | admin (`reads` limit) | see below |
+
+```
+{ generatedAt, today: "yyyy-mm-dd", since: "yyyy-mm",
+  limits: { emailDaily, emailReserve, blobWrites, blobReads, contentShare, maxUsers,
+            printsCountedPerDay, inactiveDays },
+  months: [ { month, writes, reads, mau, adminPrints: { r, t },
+              days: { "<dd>": { ...counters, au } } } ],
+  people: [ { id, name, email, status, approved, createdAt, lastSigninAt, templates,
+              prints: { real, test }, lastPrintDay, activeDays } ],
+  removed: { real, test, entries },
+  activeUsers: { today, last7, last30 },
+  directory: { pending, active, blocked, total } }
+```
+
+`months` defaults to 12; `all` starts at the month the admin account was
+created; at most 36 months (`LIMITS.analyticsMaxMonths`). Reads: the
+directory and one usage file per month; closed months are cached per
+instance for an hour, the current month is read fresh and adds this
+instance's unflushed counts. Nothing is written.
+
+Day counters (UTC days): `pr`, `pt` user prints real and test; `ar`, `at`
+the admin's own prints; `si` sign-ins; `sf` failed sign-in attempts (wrong
+password or code on a real account, and unknown or ineligible emails at
+step 1); `sl` failures that paused or locked an account; `rq` access
+requests created; `ap` approvals; `iv` invitations; `rj` rejections; `rm`
+admin removals; `dl` self-deletions; `ms` emails the relay accepted and `mr`
+the lowest relay "remaining" seen; `w`, `r` storage writes and reads
+flushed that day (approximate). `au` (users active that day) and `mau`
+(users active in the month) come from the `people` activity masks; the
+admin is left out.
+
+`people` entries (per month) hold counts only: `r`, `t` prints, `a` a
+31-bit mask of the days with activity (a user request or a print), `n`
+prints counted per day (for the daily cap). No amounts, payees, dates,
+template names or other cheque content are ever stored. At most 500 entries
+a month.
+
+Removal: when an account is removed by the admin or deleted by its owner,
+`anonymiseAccount`, in every month since the account was created, adds its
+real and test print counts to the month's shared `x:merged` entry and drops
+its activity mask, per-day counts and `accounts` write count, so nothing
+left can be matched back to the person by an activity pattern. Day totals
+stay; a removed account no longer counts in `au`, `mau` or the active user
+counts. It writes only months that hold the account, and
+the instance's unflushed counts of the account are dropped. The response
+lists users from the directory only, so a removed account (anonymised or
+not yet) is counted in `removed`; the monthly `stats` step of the daily
+job (11) catches entries another instance flushed after a deletion. The
+admin's workspace never appears in `people` (its prints are under `admin`).
+Usage files are never purged: the history is kept.
+
 ---
 
 ## 10. Email relay protocol (Google Apps Script)
@@ -1113,9 +1299,19 @@ others):
 6. **Purge orphans**: files under `templates/<id>/`, `photos/<id>/` and
    `activity/<id>.enc` whose `users/<id>.enc` does not exist (content a
    request wrote while the account was being deleted). The user is read
-   again before deleting.
+   again before deleting. The admin's `workspaceId` (9.8) is never an
+   orphan: the admin record is read after the listing (the id is written
+   before any workspace file), and when it cannot be read nothing is
+   deleted and the step is skipped (`partial: true`).
 7. **Reconcile directory** with `list('users/')` (also removes directory
    places reserved by a request whose user file was never written).
+7a. **Stats** (first run of each UTC month, recorded as `statsMonth` in
+   `meta/cron.enc` with the run's own state write): in the previous and the
+   current month's usage files, entries of users whose file no longer exists
+   are anonymised (9.10). It uses the user ids listed by step 6 or 7 (no
+   extra list) and is skipped when neither ran; an id missing from that list
+   is checked with its user file first, so an account created during the run
+   is never anonymised. A few reads and at most 2 writes a month. Usage files (`meta/usage-*.enc`) are never purged.
 8. **Re-seal** (only while `DATA_KEY_PREVIOUS` is set): objects of every
    prefix still sealed under another key id are re-sealed with the current
    `DATA_KEY` (raw read, open, seal, write with `ifMatch`), at most 300 per
@@ -1154,8 +1350,9 @@ right-to-left layout in this version.
 | `/setup` | `setup.html` | email → code → password, then signed in | 11.6 |
 | `/reset` | `reset.html` | email → code → new password → done | 11.7 |
 | `/app` | `app.html` | main app; `#templates` list; `#profile` profile and settings | 11.8-11.11, 11.17 |
-| `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#audit`, `#profile` | 11.4, 11.12-11.15, 11.17 |
+| `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#analytics`, `#audit`, `#profile` | 11.4, 11.12-11.15, 11.17 |
 | `/admin/setup` | `admin-setup.html` | one-time authenticator setup with QR and recovery codes | 11.16 |
+| `/admin/workspace` | `app.html` (rewrite) | the admin's own workspace (9.8): the main app with the admin's templates and photos, under the admin sign-in | - |
 
 Rules for all page code:
 
@@ -1190,7 +1387,17 @@ Rules for all page code:
   admin console shows the same kind of notice for the admin's own share, and
   its support save and photo messages say the edits are still in the editor.
 * The user pages never mention the admin page, and `/admin` is not linked
-  from any user page.
+  from any user page. `app.html` itself has no admin link; on
+  `/admin/workspace` only, `endpoints.js` switches the API paths to
+  `/api/admin/workspace/*` and `workspace.js` (loaded with `import()` on
+  that page only) adds the "My cheques (admin workspace) · your own
+  templates, not a user's account." banner, "Back to admin console", the
+  admin session timer with the idle warning and "Stay signed in" (announced,
+  without moving the focus), and makes Log out end the admin session and
+  return to `/admin`. `main.js` removes the profile and activity entries
+  (there is no "Delete my account") before the page starts, and shows a
+  plain banner itself if `workspace.js` cannot be loaded. A `401` shows the signed-out
+  notice with "Sign in again" pointing to `/admin`; typed data stays.
 
 ### 12.3 Main app modules (`public/js/app/`)
 
@@ -1232,7 +1439,32 @@ Rules for all page code:
   no photo the standard image `assets/cheque-enbd.jpg` is used at
   `SCAN_DX/SCAN_DY`, 188.1 × 94.7 mm, exactly as V1. Photos never print.
 * `profile.js`, `banners.js`, `offline.js`, `main.js` (wires everything,
-  hash views `#templates` and `#profile`).
+  hash views `#templates` and `#profile`; no `#profile` on the workspace page).
+* `endpoints.js`: the API paths of the page (`me`, `templates(id, sub)`,
+  `logout`, `home`), the user's own routes or, on `/admin/workspace`, the
+  admin workspace routes (9.8), and `prints` (9.9). `workspace.js`: the
+  workspace banner, console link and admin session timer (12.2), loaded
+  only on that page.
+* `print-report.js`: counts completed print dialogs started by Print and
+  Test print (`arm(kind)` before `window.print()`, one-shot on the next
+  `afterprint`; a started print without `afterprint` is forgotten after 30
+  minutes) in `fmc.<tag>.prints.v1` (at most 7 days) and sends them with
+  `api()` (`keepalive`, no page-wide hooks) as in 9.9. The queue is cleared
+  only for what the server accepted; a `400` drops the batch, anything else
+  keeps it for later.
+
+Admin analytics (`public/js/admin/`): `analytics-model.js` (pure: daily
+rows, day/ISO-week/month periods, totals, comparison with the period
+before, inactive users, templates histogram, top users, projections and
+the insights text), `charts.js` (SVG built with `createElementNS`, colours
+from CSS classes, no `style` attribute; each chart is a `<figure>` with an
+`<svg role="img">` titled and described, a legend when more than one thing
+is drawn, a readout of the values under the pointer or chosen with the
+arrow keys, and "Show as table" with the same numbers) and `analytics.js`
+(the `#analytics` view: period choice Days / Weeks / Months / All as a
+radio group, "Include my own prints", summary tiles, charts, top and
+inactive users, templates per user and the insights list; Weeks by default
+under 600 px; charts scroll sideways on phones).
 
 ### 12.4 Client storage
 
@@ -1243,10 +1475,12 @@ Rules for all page code:
 | `fmc.customWords.v1` | localStorage | edited amount in words for the current amount |
 | `fmc.<tag>.activeTemplate.v1` | localStorage | id of the template in use |
 | `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions and nudge |
+| `fmc.<tag>.prints.v1` | localStorage | completed print dialogs not yet reported: `{ "yyyy-mm-dd": { r, t } }`, at most 7 days (9.9) |
 | `fillmycheque/photos` | IndexedDB | photos picked on this device, per template, with `owner = <tag>` |
 
 `<tag>` is a 16-hex-character FNV-1a tag of the account id from `GET /api/me`
-(`device-data.js` `userTag`), so accounts sharing one browser profile do not
+(`device-data.js` `userTag`; on the admin workspace the `workspaceId` from
+`GET /api/admin/workspace/me`), so accounts sharing one browser profile do not
 see each other's drafts, template choice or photo notes. It separates data
 only and is not used for any access decision.
 
@@ -1334,6 +1568,9 @@ where it is implemented.
 | S26 | Cron route requires `CRON_SECRET` | cron |
 | S27 | Fail closed on missing configuration in production, on duplicate keys or secrets, and on non-production Vercel environments | config |
 | S28 | `Cache-Control: no-store` on all API responses | vercel.json, respond |
+| S29 | Admin workspace isolated: own owner id with no user file, directory or email entry (not a user, not under `MAX_USERS`); only the admin session reaches it (all admin session checks, `Origin` on writes); user sessions never reach it and it is never a support target; own `ws` write allowance; never removed by the orphan sweep | admin-guard, admin-workspace, admin-support, cron |
+| S30 | Analytics hold counts only (prints, activity days, sign-in and request counts), never cheque contents; per-account entries are anonymised when the account is removed or deleted, totals kept; the analytics route is admin only and writes nothing | stats, analytics, admin-analytics, user-data, cron |
+| S31 | Print reports bounded: same-origin, session-bound, `reports` limiter (6 an hour, 10 a day), strict body (`days` of at most 7 recent days, counts 0-20), at most 50 prints per account and day stored, immediate flushes at most 2 a day per account and charged to its monthly allowance, stopped at 70 % of the write budget; workspace reports never extend the admin idle time | prints, usage, user-limit, admin-guard |
 
 ### 14.1 Security headers (`vercel.json`, all paths)
 

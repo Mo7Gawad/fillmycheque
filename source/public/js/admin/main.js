@@ -1,5 +1,5 @@
 /*
- * fillmycheque - admin page: sign-in or console (users, support mode, audit log, profile)
+ * fillmycheque - admin page: sign-in or console (users, support mode, analytics, audit log, profile)
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
@@ -7,6 +7,7 @@ import { api, setApiHooks } from '../lib/api.js';
 import { h, qs, qsa, replaceChildren } from '../lib/dom.js';
 import { createHashRouter } from '../lib/router-hash.js';
 import { clearStatus, showStatus } from '../lib/status.js';
+import { createAnalyticsView } from './analytics.js';
 import { createAuditView, loadAllUsers } from './audit.js';
 import { recoveryLeftText } from './codes.js';
 import { adminAllowanceNotice, showAdminError } from './messages.js';
@@ -27,6 +28,7 @@ const sessionLeftEl = qs('#session-left');
 const views = {
   users: qs('#view-users'),
   support: qs('#view-support'),
+  analytics: qs('#view-analytics'),
   audit: qs('#view-audit'),
   profile: qs('#view-profile')
 };
@@ -62,6 +64,7 @@ const support = createSupportView({
 });
 
 const audit = createAuditView({ root: views.audit });
+const analytics = createAnalyticsView({ root: views.analytics });
 
 // ---------- Signed-out handling ----------
 
@@ -189,6 +192,7 @@ async function showView(name) {
   clearStatus(noticeEl);
   if (name === 'users') await users.show();
   else if (name === 'audit') await audit.show();
+  else if (name === 'analytics') await analytics.show();
   else if (name === 'support') support.show();
   else if (name === 'profile') await showProfile();
   const heading = qs('h1:not(.sr-only)', views[name]) || qs('h1', views[name]);

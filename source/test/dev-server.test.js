@@ -46,6 +46,8 @@ describe('vercel.json', () => {
     assert.deepEqual(Object.keys(conf.functions), ['api/router.js']);
     assert.ok(conf.rewrites.some((r) => r.source === '/api/:path*' && r.destination === '/api/router?__route=:path*'));
     assert.ok(conf.rewrites.some((r) => r.source === '/admin/setup' && r.destination === '/admin-setup'));
+    // The admin's own workspace is the print page under the admin path.
+    assert.ok(conf.rewrites.some((r) => r.source === '/admin/workspace' && r.destination === '/app'));
   });
 
   it('sets every security header on all paths', () => {
@@ -167,6 +169,15 @@ describe('dev server', () => {
       assert.match(res.headers['content-security-policy'], /default-src 'none'/, p);
       assert.equal(res.headers['x-frame-options'], 'DENY', p);
     }
+  });
+
+  it('serves the print page as the admin workspace', async () => {
+    const page = await fetch(base + '/admin/workspace');
+    assert.equal(page.status, 200);
+    const text = await page.text();
+    assert.match(text, /\/js\/app\/main\.js/);
+    assert.equal(page.headers.get('cache-control'), 'public, max-age=0, must-revalidate');
+    assert.equal((await fetch(base + '/admin/workspacex')).status, 404);
   });
 
   it('refuses to start on Vercel', async () => {

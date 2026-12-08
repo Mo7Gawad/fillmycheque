@@ -7,6 +7,7 @@ import { api } from '../lib/api.js';
 import { confirmDialog } from '../lib/dialog.js';
 import { clearStatus, showError, showStatus } from '../lib/status.js';
 import { LIMITS } from '../shared/limits.js';
+import { paths } from './endpoints.js';
 import * as photoDb from './photo-db.js';
 
 /** Longest edge of a stored photo, in pixels. */
@@ -175,7 +176,7 @@ export function createPhotoCard(els) {
 
   async function upload(blob) {
     const data = await blobToBase64(blob);
-    await api('PUT', '/api/templates/' + encodeURIComponent(item.id) + '/photo', { data });
+    await api('PUT', paths.templates(item.id, 'photo'), { data });
     els.onItemChange(item.id, { photoOnline: true });
   }
 
@@ -234,7 +235,7 @@ export function createPhotoCard(els) {
           await photoDb.putPhoto(target.id, shownBlob);
           if (item === target) onDevice = true;
         }
-        await api('DELETE', '/api/templates/' + encodeURIComponent(target.id) + '/photo');
+        await api('DELETE', paths.templates(target.id, 'photo'));
         els.onItemChange(target.id, { photoOnline: false });
         showStatus(els.status, 'ok', 'The copy in your account was deleted. The photo stays on this device.');
       }
@@ -261,7 +262,7 @@ export function createPhotoCard(els) {
     setBusy(true);
     try {
       if (online) {
-        await api('DELETE', '/api/templates/' + encodeURIComponent(item.id) + '/photo');
+        await api('DELETE', paths.templates(item.id, 'photo'));
         els.onItemChange(item.id, { photoOnline: false });
       }
       await photoDb.deletePhoto(item.id);
@@ -316,7 +317,7 @@ export function createPhotoCard(els) {
         }
         let blob = stored ? stored.blob : null;
         if (!blob && item.photoOnline) {
-          const photo = await api('GET', '/api/templates/' + encodeURIComponent(item.id) + '/photo');
+          const photo = await api('GET', paths.templates(item.id, 'photo'));
           blob = base64ToBlob(photo.data, photo.mime);
         }
         if (mine !== token) return;

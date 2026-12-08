@@ -19,6 +19,7 @@ import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
 import { CODE_TEMPLATE_FOR } from '../mail/templates.js';
+import { countEvent } from '../repo/analytics.js';
 import * as codeQuota from '../repo/code-quota.js';
 import * as directory from '../repo/directory.js';
 import * as emailIndex from '../repo/email-index.js';
@@ -198,7 +199,7 @@ async function createPendingUser(ctx, email, name, note) {
     maxPending: LIMITS.maxPendingRequests, maxUsers: ctx.config.maxUsers
   });
   if (!reserved) return;
-  await createReservedUser(ctx, user);
+  if (await createReservedUser(ctx, user)) countEvent(ctx, 'rq');
 }
 
 /**
@@ -244,8 +245,10 @@ async function signin(ctx) {
 
   const found = await findUserByEmail(ctx, email);
   if (!found || found.user.status !== 'active' || !found.user.passwordHash) {
-    // Same cost as a real check, and nothing is written for unknown emails.
+    // Same cost as a real check, and nothing is written for unknown emails
+    // (the failure count is buffered and rides a later meter flush).
     await ctx.passwords.dummyVerify(password);
+    countEvent(ctx, 'sf');
     throw await wrong();
   }
   assertNotLocked(found.user, now);

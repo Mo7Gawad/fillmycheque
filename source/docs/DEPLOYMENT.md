@@ -319,10 +319,22 @@ limits keep working either way.
    adjust the template if needed. Only then print on a real cheque.
 7. Back in the admin console, open **Audit** and check that the invite and
    the admin sign-in are listed.
-8. Optional: check the security headers at a header-checking site or in the
-   browser's developer tools (Network → the page → Response headers):
-   `Content-Security-Policy`, `Strict-Transport-Security`,
-   `X-Frame-Options: DENY` and `Cache-Control: no-store` on `/api` answers.
+8. In the admin console, open **My cheques**. The print page opens at
+   `/admin/workspace` with the "Admin workspace" banner. Create a template,
+   do a test print, then use **Back to admin console**. The test user's
+   templates must not show your template, and the user list must not gain
+   an entry.
+9. Open **Analytics** in the console. Print counts are sent when the print
+   page is left or five minutes after the last print, so after the test
+   prints above press **Refresh** (a minute later if nothing shows yet).
+   The prints chart then shows them: the test
+   user's under "Test prints", yours only with **Include my own prints**
+   ticked. A print is counted when the print dialog completes, also when it
+   is cancelled. Counts are approximate and never include cheque details.
+10. Optional: check the security headers at a header-checking site or in the
+    browser's developer tools (Network → the page → Response headers):
+    `Content-Security-Policy`, `Strict-Transport-Security`,
+    `X-Frame-Options: DENY` and `Cache-Control: no-store` on `/api` answers.
 
 ---
 
@@ -414,7 +426,8 @@ HTTPS for good: removal from the preload list takes months.
 | Limit | What you see | What to do |
 | --- | --- | --- |
 | Blob writes or storage for the month | Saving answers "Saving is paused until next month (free limit reached). Printing still works." Sign-in may also fail if writes are paused. | Wait for the next month or upgrade the Blob plan. The admin meter shows approximate writes this month. |
-| Blob write budget near 70 % | Template and photo saving pauses earlier, so sign-in keeps working. | Same as above. |
+| Blob write budget near 70 % | Template and photo saving pauses earlier (users and the admin's own **My cheques** templates alike), so sign-in keeps working. | Same as above. |
+| Analytics and print counts | Counters are kept in the monthly usage file and written with the meter's own writes; a print report adds at most one write a minute (6 an hour per instance). Above 70 % of the month's writes, reports wait for the next normal write, so analytics never use the budget kept for sign-in. | Nothing. The **Analytics** view shows storage writes and reads against the free limits, with the month's projected writes. |
 | Gmail daily quota | Users see that the code could not be sent ("mail unavailable"). Security notices still go out from the reserve. | Wait until the quota resets (rolling 24 hours), or use a Google Workspace account with a higher quota. |
 | Function time (10 s) | Rare; the cron job continues the next day. | Nothing. |
 

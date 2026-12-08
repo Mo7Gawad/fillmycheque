@@ -112,5 +112,27 @@ export const LIMITS = Object.freeze({
   allowanceWarnAt: 0.8,
   // Signed-in reads per account (per instance).
   userReadsPerMinute: 60,
-  userReadsPerDay: 3000
+  userReadsPerDay: 3000,
+
+  // Analytics (SPEC 9.9, 9.10). Monthly free storage reads, for the meter.
+  blobReadLimit: 10000,
+  // Print reports: most prints in one report entry, reports per account,
+  // and the most prints one account adds to the counts in a UTC day.
+  printReportMax: 20,
+  printReportDays: 7,
+  printReportsPerHour: 6,
+  printReportsPerDay: 10,
+  printsCountedPerDay: 50,
+  // A report is flushed to storage at once only this long after the
+  // instance's last flush, at most this many times an hour, and at most
+  // printInstantFlushesPerDay times a UTC day per account (each one is
+  // charged to the account's monthly write allowance). Other reports wait
+  // for the next normal flush.
+  printFlushGap: MINUTE,
+  printFlushesPerHour: 6,
+  printInstantFlushesPerDay: 2,
+  // The analytics page reads at most this many monthly files.
+  analyticsMaxMonths: 36,
+  // Users without a sign-in for this many days are listed as inactive.
+  inactiveDays: 30
 });

@@ -30,21 +30,25 @@ export class ApiError extends Error {
   }
 }
 
-const hooks = { onSignedOut: null, onPaused: null, onAllowance: null };
+const hooks = { onSignedOut: null, onPaused: null, onAllowance: null, onAnswer: null };
 
 /**
  * Registers page-wide reactions: `onSignedOut` runs on 401 signed_out,
  * `onPaused` on 503 service_paused and `onAllowance` whenever an answer
  * tells how much of the account's monthly save allowance is used
- * (X-Write-Allowance on saves, or 429 with scope 'month'). Errors are
- * still thrown to the caller.
+ * (X-Write-Allowance on saves, or 429 with scope 'month'). `onAnswer` runs
+ * with the path whenever the server answered (anything except offline and
+ * 401), which pages with an idle timeout use as activity. Errors are still
+ * thrown to the caller.
  * @param {{ onSignedOut?: (err: ApiError) => void, onPaused?: (err: ApiError) => void,
- *   onAllowance?: (info: { used: number, limit: number, retryAfter?: number }) => void }} handlers
+ *   onAllowance?: (info: { used: number, limit: number, retryAfter?: number }) => void,
+ *   onAnswer?: (path: string) => void }} handlers
  */
 export function setApiHooks(handlers) {
   if ('onSignedOut' in handlers) hooks.onSignedOut = handlers.onSignedOut || null;
   if ('onPaused' in handlers) hooks.onPaused = handlers.onPaused || null;
   if ('onAllowance' in handlers) hooks.onAllowance = handlers.onAllowance || null;
+  if ('onAnswer' in handlers) hooks.onAnswer = handlers.onAnswer || null;
 }
 
 /**
@@ -69,16 +73,21 @@ function retryAfterHeader(res) {
  * @param {'GET'|'POST'|'PUT'|'PATCH'|'DELETE'} method
  * @param {string} path e.g. '/api/auth/signin'
  * @param {unknown} [body] sent as JSON for methods other than GET
+ * @param {{ keepalive?: boolean, quiet?: boolean }} [opts] `keepalive` lets the
+ *   request finish while the page closes (small bodies only); `quiet` skips
+ *   the page-wide hooks (background reports that must not change the page)
  * @returns {Promise<any>} parsed JSON answer
  * @throws {ApiError}
  */
-export async function api(method, path, body) {
+export async function api(method, path, body, opts = {}) {
   const init = {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
     headers: { Accept: 'application/json' }
   };
+  if (opts.keepalive) init.keepalive = true;
+  const on = opts.quiet ? {} : hooks;
   if (method !== 'GET' && method !== 'HEAD') {
     init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body === undefined ? {} : body);
@@ -91,6 +100,8 @@ export async function api(method, path, body) {
     throw new ApiError(0, { error: 'offline' });
   }
 
+  if (res.status !== 401 && on.onAnswer) on.onAnswer(path);
+
   let data = null;
   try {
     data = await res.json();
@@ -101,16 +112,16 @@ export async function api(method, path, body) {
   if (res.ok) {
     if (data === null) throw new ApiError(res.status, { error: 'server_error' });
     const allowance = parseAllowance(res.headers.get('x-write-allowance'));
-    if (allowance && hooks.onAllowance) hooks.onAllowance(allowance);
+    if (allowance && on.onAllowance) on.onAllowance(allowance);
     return data;
   }
 
   const err = new ApiError(res.status, data && typeof data === 'object' ? data : { error: 'server_error' });
   if (err.retryAfter === undefined) err.retryAfter = retryAfterHeader(res);
-  if (err.status === 401 && err.error === 'signed_out' && hooks.onSignedOut) hooks.onSignedOut(err);
-  if (err.status === 503 && err.error === 'service_paused' && hooks.onPaused) hooks.onPaused(err);
-  if (err.status === 429 && err.scope === 'month' && hooks.onAllowance) {
-    hooks.onAllowance({ used: 1, limit: 1, retryAfter: err.retryAfter });
+  if (err.status === 401 && err.error === 'signed_out' && on.onSignedOut) on.onSignedOut(err);
+  if (err.status === 503 && err.error === 'service_paused' && on.onPaused) on.onPaused(err);
+  if (err.status === 429 && err.scope === 'month' && on.onAllowance) {
+    on.onAllowance({ used: 1, limit: 1, retryAfter: err.retryAfter });
   }
   throw err;
 }
