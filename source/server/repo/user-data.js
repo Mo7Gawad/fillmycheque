@@ -10,6 +10,22 @@ import * as emailIndex from './email-index.js';
 import { otpPath } from './otp.js';
 import { deleteAllForUser } from './templates.js';
 import { deleteUser, getUser, updateUser } from './users.js';
+import { PreconditionFailedError } from '../storage/store.js';
+
+// Extra attempts per step when a request that was already running changed
+// the same file in between (each step is safe to repeat).
+const STEP_ATTEMPTS = 4;
+
+async function step(fn) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!(err instanceof PreconditionFailedError) || attempt >= STEP_ATTEMPTS) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 20 * attempt + Math.floor(Math.random() * 30)));
+    }
+  }
+}
 
 /**
  * Deletes all data of a user (SPEC S20): templates, kept versions, photos,
@@ -30,9 +46,9 @@ import { deleteUser, getUser, updateUser } from './users.js';
  * @returns {Promise<void>}
  */
 export async function deleteUserData(ctx, user) {
-  await updateUser(ctx, user.id, (u) => ({ ...u, sessionVersion: u.sessionVersion + 1, sessions: [] }));
-  await deleteAllForUser(ctx, user.id);
-  await activity.remove(ctx, user.id);
+  await step(() => updateUser(ctx, user.id, (u) => ({ ...u, sessionVersion: u.sessionVersion + 1, sessions: [] })));
+  await step(() => deleteAllForUser(ctx, user.id));
+  await step(() => activity.remove(ctx, user.id));
   await ctx.secureStore.delete(otpPath(user.id));
   // Read again just before the record goes: the email may have been changed
   // by the admin since this request started.
@@ -42,12 +58,12 @@ export async function deleteUserData(ctx, user) {
   await deleteUser(ctx, user.id);
   // Each release only removes an entry that still points to this account.
   for (const email of emails) {
-    if (email) await emailIndex.release(ctx, email, user.id);
+    if (email) await step(() => emailIndex.release(ctx, email, user.id));
   }
-  await directory.removeEntry(ctx, user.id);
+  await step(() => directory.removeEntry(ctx, user.id));
   // Second pass: writes of requests that were already running.
-  await deleteAllForUser(ctx, user.id);
-  await activity.remove(ctx, user.id);
+  await step(() => deleteAllForUser(ctx, user.id));
+  await step(() => activity.remove(ctx, user.id));
   try {
     await anonymiseAccount(ctx, user.id, (fresh && fresh.user.createdAt) || user.createdAt || null);
   } catch (err) {
