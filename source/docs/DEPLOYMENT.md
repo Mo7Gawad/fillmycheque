@@ -79,8 +79,10 @@ limits.
 
 1. In the project, open the **Storage** tab and choose **Create Database**
    (or **Connect Store → Create New**), then **Blob**.
-2. Give it a name such as `fillmycheque-data`, choose a region close to your
-   users, and set the access to **Private**. A public store must not be used:
+2. Give it a name such as `fillmycheque-data`, choose the region **Mumbai
+   (bom1)** (the same region as the function, set by `regions` in
+   `vercel.json`; change both together if you pick another), set the access
+   to **Private**, and tick **Add a read-write token env var**. A public store must not be used:
    the service writes every file with private access and will fail on a
    public store.
 3. When asked which environments to connect, select **Production only**
