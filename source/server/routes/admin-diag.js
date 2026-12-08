@@ -29,7 +29,7 @@ async function timed(steps, name, fn) {
 }
 
 async function readOnce(useCache, abortSignal) {
-  const r = await blob.get(PATH, { access: 'private', useCache, abortSignal });
+  const r = await blob.get(PATH, { access: 'private', useCache, abortSignal, headers: { 'accept-encoding': 'identity' } });
   if (!r || r.statusCode !== 200) return { status: r ? r.statusCode : 404 };
   const text = await new Response(r.stream).text();
   return { n: JSON.parse(text).n, etag: r.blob.etag };
@@ -40,13 +40,15 @@ async function runCheck() {
   const t0 = Date.now();
   const steps = [];
   const left = () => BUDGET_MS - (Date.now() - t0);
-  const w0 = await timed(steps, 'write n=0', async (s) => ({ etag: (await blob.put(PATH, '{"n":0}', { ...WRITE, abortSignal: s })).etag }));
+  const pad = 'x'.repeat(6000);
+  const w0 = await timed(steps, 'write n=0 (6 KB)', async (s) => ({ etag: (await blob.put(PATH, JSON.stringify({ n: 0, pad }), { ...WRITE, abortSignal: s })).etag }));
+  await timed(steps, 'read default encoding', async (s) => { const r = await blob.get(PATH, { access: 'private', useCache: false, abortSignal: s }); await new Response(r.stream).text(); return { etag: r.blob.etag, enc: r.headers.get('content-encoding') }; });
   let n = 1;
   while (w0 && n <= 3 && left() > 3000) {
     const fresh = await timed(steps, 'read fresh before ' + n, (s) => readOnce(false, s));
     if (!fresh || !fresh.etag || left() < 2000) break;
     await timed(steps, 'write n=' + n + ' ifMatch(read etag)', async (s) =>
-      ({ etag: (await blob.put(PATH, JSON.stringify({ n }), { ...WRITE, ifMatch: fresh.etag, abortSignal: s })).etag }));
+      ({ etag: (await blob.put(PATH, JSON.stringify({ n, pad }), { ...WRITE, ifMatch: fresh.etag, abortSignal: s })).etag }));
     n++;
   }
   if (left() > 2500) await timed(steps, 'read fresh final (expect n=' + (n - 1) + ')', (s) => readOnce(false, s));

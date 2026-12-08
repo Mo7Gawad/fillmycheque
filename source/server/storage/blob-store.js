@@ -14,6 +14,11 @@ import {
 
 const OP_TIMEOUT_MS = 6000;
 
+/** Drops a weak-validator prefix (W/) so the ETag can be used with ifMatch. */
+export function strongEtag(etag) {
+  return typeof etag === 'string' ? etag.replace(/^W\//, '') : etag;
+}
+
 function isInstance(err, sdk, name) {
   const cls = sdk[name];
   return typeof cls === 'function' && err instanceof cls;
@@ -76,10 +81,14 @@ export function createBlobStore(options = {}) {
     async read(pathname) {
       assertPathname(pathname);
       return run(async (abortSignal) => {
-        const result = await sdk.get(pathname, { access: 'private', useCache: false, abortSignal, ...auth });
+        // Ask for the stored bytes uncompressed: a compressed answer can carry a
+        // different ETag, which then never matches as an ifMatch condition.
+        const result = await sdk.get(pathname, {
+          access: 'private', useCache: false, abortSignal, headers: { 'accept-encoding': 'identity' }, ...auth
+        });
         if (!result || result.statusCode !== 200 || !result.stream) return null;
         const text = await new Response(result.stream).text();
-        return { text, etag: result.blob.etag };
+        return { text, etag: strongEtag(result.blob.etag) };
       });
     },
 
