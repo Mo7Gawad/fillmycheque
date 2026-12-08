@@ -5,7 +5,7 @@
 
 import { api, setApiHooks } from '../lib/api.js';
 import { h, replaceChildren } from '../lib/dom.js';
-import { bindText, onLangChange, onLangPicked, t, tNodes } from '../lib/i18n.js';
+import { bindText, getLang, onLangChange, onLangPicked, t, tNodes } from '../lib/i18n.js';
 import { initPageLanguage } from '../lib/lang-switch.js';
 import { createHashRouter } from '../lib/router-hash.js';
 import { toWesternDigits } from '../shared/langs.js';
@@ -113,9 +113,10 @@ function renderWordsOut() {
   const out = $('wordsOut');
   const ua = parseAmount(inputs.amount.value);
   if (ua) {
-    // The amount itself is what prints, so it stays in English, left to right.
+    // The words are shown as they print: English left to right, or Arabic right to left.
+    const wl = words.lang();
     replaceChildren(out, tNodes(words.isActive() ? 'app.main.wordsEdited' : 'app.main.words', {
-      words: h('b', { lang: 'en', dir: 'ltr' }, words.words(ua)),
+      words: h('b', { lang: wl, dir: wl === 'ar' ? 'rtl' : 'ltr' }, words.words(ua)),
       figures: h('b', { dir: 'ltr' }, figures(ua))
     }));
   } else {
@@ -123,9 +124,12 @@ function renderWordsOut() {
   }
 }
 
-// The line under the amount is worded again after a language change.
+// The amount in words follows the language: the line under the amount and
+// the cheque are worded again after a language change.
 onLangChange(() => {
-  if (words) renderWordsOut();
+  if (!words) return;
+  words.langChanged();
+  render();
 });
 
 /**
@@ -142,6 +146,7 @@ function render(sample) {
     toggles: { date: toggleBoxes.date.checked, payee: toggleBoxes.payee.checked, amount: toggleBoxes.amount.checked },
     editing: !positions.isLocked(),
     hlField,
+    lang: words.lang(),
     wordsFor: (a) => words.words(a)
   });
   renderWordsOut();
@@ -157,7 +162,8 @@ words = createWordsEditor({
   ok: $('wordsOk'),
   note: $('wNote'),
   onChange: () => render(),
-  storage
+  storage,
+  getLang
 });
 
 // ---------- Text positions ----------

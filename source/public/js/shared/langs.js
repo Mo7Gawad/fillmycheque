@@ -4,7 +4,13 @@
  */
 
 /** Every supported language, in the order the switcher lists them. */
-export const LANGS = Object.freeze(['en', 'ar', 'ar-AE', 'ar-EG']);
+export const LANGS = Object.freeze(['en', 'ar']);
+
+/**
+ * Codes of earlier versions that are still read (stored in accounts, the
+ * browser or the language cookie) and mean the language they map to.
+ */
+export const LEGACY_LANGS = Object.freeze({ 'ar-AE': 'ar', 'ar-EG': 'ar' });
 
 /** The language used when nothing else is known. */
 export const DEFAULT_LANG = 'en';
@@ -12,17 +18,13 @@ export const DEFAULT_LANG = 'en';
 /** Name of each language in its own language (never translated). */
 export const NATIVE_NAMES = Object.freeze({
   en: 'English',
-  ar: 'العربية',
-  'ar-AE': 'العربية (الإمارات)',
-  'ar-EG': 'العربية (مصر)'
+  ar: 'العربية'
 });
 
 /** Plural categories each language must provide for counted texts. */
 export const PLURAL_CATEGORIES = Object.freeze({
   en: Object.freeze(['one', 'other']),
-  ar: Object.freeze(['zero', 'one', 'two', 'few', 'many', 'other']),
-  'ar-AE': Object.freeze(['zero', 'one', 'two', 'few', 'many', 'other']),
-  'ar-EG': Object.freeze(['zero', 'one', 'two', 'few', 'many', 'other'])
+  ar: Object.freeze(['zero', 'one', 'two', 'few', 'many', 'other'])
 });
 
 /**
@@ -32,6 +34,18 @@ export const PLURAL_CATEGORIES = Object.freeze({
  */
 export function isLang(value) {
   return typeof value === 'string' && LANGS.includes(value);
+}
+
+/**
+ * A stored or received language as a supported code: supported codes as
+ * they are, codes of earlier versions (ar-AE, ar-EG) as the language they
+ * map to, anything else null.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function normaliseLang(value) {
+  if (isLang(value)) return value;
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_LANGS, value) ? LEGACY_LANGS[value] : null;
 }
 
 /**
@@ -45,8 +59,8 @@ export function isRtl(lang) {
 
 /**
  * Picks the best supported language for a list of browser languages, in
- * the browser's order: ar-AE and ar-EG exactly, any other Arabic as ar,
- * any English as en. The first match wins; no match gives English.
+ * the browser's order: any Arabic (ar, ar-AE, ar-EG, ...) as ar, any
+ * English as en. The first match wins; no match gives English.
  * @param {readonly string[]|string|null|undefined} list e.g. navigator.languages
  * @returns {string}
  */
@@ -54,8 +68,6 @@ export function bestMatch(list) {
   const items = Array.isArray(list) ? list : typeof list === 'string' ? [list] : [];
   for (const item of items) {
     const tag = String(item || '').trim().toLowerCase().replace(/_/g, '-');
-    if (tag === 'ar-ae' || tag.startsWith('ar-ae-')) return 'ar-AE';
-    if (tag === 'ar-eg' || tag.startsWith('ar-eg-')) return 'ar-EG';
     if (tag === 'ar' || tag.startsWith('ar-')) return 'ar';
     if (tag === 'en' || tag.startsWith('en-')) return 'en';
   }

@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { bestMatch, isLang } from '../../public/js/shared/langs.js';
+import { bestMatch, normaliseLang } from '../../public/js/shared/langs.js';
 
 // Set by the pages (not HttpOnly) when a language is picked; read for emails.
 const LANG_COOKIE = 'fmc_lang';
@@ -89,7 +89,8 @@ export function clearCookie(res, config, name) {
  */
 export function pickedLang(req) {
   const value = req && req.headers ? parseCookies(req.headers.cookie)[LANG_COOKIE] : undefined;
-  return isLang(value) ? value : null;
+  // A cookie set by an earlier version (ar-AE, ar-EG) reads as ar.
+  return normaliseLang(value);
 }
 
 /**

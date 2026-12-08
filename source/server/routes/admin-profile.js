@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { isLang } from '../../public/js/shared/langs.js';
+import { normaliseLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import {
   auditQuietly, checkTotp, failReserved, newAdminSession, newRecoverySet, recoveryLeft, requireStep,
@@ -74,11 +74,13 @@ async function patchMe(ctx) {
   if (!hasName && !hasLang) invalidInput('name');
   const name = hasName ? validName(ctx.body.name) : null;
   if (hasName && !name) invalidInput('name');
-  if (hasLang && !isLang(ctx.body.lang)) invalidInput('lang');
+  // Codes of earlier versions (an open page from before) are taken as ar.
+  const lang = hasLang ? normaliseLang(ctx.body.lang) : null;
+  if (hasLang && !lang) invalidInput('lang');
   const saved = await adminAccount.update(ctx, (a) => {
     const next = { ...a };
     if (hasName) next.name = name;
-    if (hasLang) next.lang = ctx.body.lang;
+    if (hasLang) next.lang = lang;
     return next.name === a.name && next.lang === a.lang ? undefined : next;
   }, { from: current(ctx) });
   const account = saved && saved.account ? saved.account : ctx.auth.account;

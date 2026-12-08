@@ -4,7 +4,7 @@
  */
 
 import en from '../i18n/en.js';
-import { DEFAULT_LANG, bestMatch, isLang, isRtl, pluralCategory } from '../shared/langs.js';
+import { DEFAULT_LANG, bestMatch, isRtl, normaliseLang, pluralCategory } from '../shared/langs.js';
 
 /** localStorage key of the chosen language. */
 export const LANG_STORAGE_KEY = 'fmc.lang.v1';
@@ -303,7 +303,8 @@ function storage() {
 export function savedLang() {
   try {
     const value = storage() && storage().getItem(LANG_STORAGE_KEY);
-    return isLang(value) ? value : null;
+    // A choice saved by an earlier version (ar-AE, ar-EG) reads as ar.
+    return normaliseLang(value);
   } catch {
     return null;
   }
@@ -339,7 +340,7 @@ async function loadDictionary(lang) {
  * @returns {Promise<string>} the language now in use
  */
 export async function useLang(lang, dictionary) {
-  const next = isLang(lang) ? lang : DEFAULT_LANG;
+  const next = normaliseLang(lang) || DEFAULT_LANG;
   if (dictionary) loaded[next] = dictionary;
   active = await loadDictionary(next);
   current = next;
@@ -381,7 +382,8 @@ export function onLangPicked(fn) {
  * @returns {Promise<string>}
  */
 export async function setLang(lang) {
-  if (!isLang(lang)) return current;
+  lang = normaliseLang(lang);
+  if (!lang) return current;
   try {
     const s = storage();
     if (s) s.setItem(LANG_STORAGE_KEY, lang);

@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { DEFAULT_LANG, isLang } from '../../public/js/shared/langs.js';
+import { DEFAULT_LANG, normaliseLang } from '../../public/js/shared/langs.js';
 import { newId } from '../crypto/ids.js';
 import { hmacHex } from '../crypto/mac.js';
 import { isValidMail } from './templates.js';
@@ -81,9 +81,10 @@ export function createRelayClient({ url, secret, clock, fetchImpl = globalThis.f
         throw new TypeError('Invalid mail request');
       }
       const base = { v: 1, ts: clock.now(), nonce: newId(), action: 'send', template, to, data };
-      if (!isLang(lang) || lang === DEFAULT_LANG) return call(base);
+      const code = normaliseLang(lang);
+      if (!code || code === DEFAULT_LANG) return call(base);
       try {
-        return await call({ ...base, lang });
+        return await call({ ...base, lang: code });
       } catch (err) {
         if (!(err instanceof MailUnavailableError) || err.reason !== 'bad_request') throw err;
         return call({ ...base, ts: clock.now(), nonce: newId() });

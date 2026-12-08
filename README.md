@@ -46,12 +46,15 @@ original offline single-file Cheque Printer, and prints identically to it
   authenticator replacement and new recovery codes.
 - **Daily maintenance job**: admin digest of pending requests and purges of
   expired data.
-- **Four languages**: English, Modern Standard Arabic, Emirati Arabic and
-  Egyptian Arabic on every page, dialog, message and email, with a
-  right-to-left layout for Arabic and Western digits everywhere. A switcher
-  on every page (each language named in its own language); the choice is
-  kept on the device and, for signed-in people, with the account so emails
-  arrive in it. The printed cheque is identical in every language.
+- **Two languages**: English and formal Modern Standard Arabic on every
+  page, dialog, message and email, with a right-to-left layout for Arabic
+  and Western digits everywhere. A switcher on every page (each language
+  named in its own language); the choice is kept on the device and, for
+  signed-in people, with the account so emails arrive in it. With Arabic
+  selected the amount in words prints in Arabic, right to left ("فقط ألف
+  وخمسمائة درهم وخمسون فلساً لا غير"); in English the print is unchanged.
+  Choices saved by earlier versions (Emirati or Egyptian Arabic) are read
+  as Arabic.
 
 ## Architecture
 
@@ -131,7 +134,7 @@ source/
     css/                base, auth, app, print and admin styles
     js/lib/             API client, DOM builder, code input, dialogs, QR rendering,
                         language runtime and switcher, helpers
-    js/i18n/            interface text: en.js (source), ar.js, ar-AE.js, ar-EG.js
+    js/i18n/            interface text: en.js (source), ar.js
     js/shared/          limits, password policy and language list shared with the server
     js/pages/           scripts of the sign-in, request, set-up, reset and admin setup pages
     js/app/             main app: cheque engine, amount in words, positions,
@@ -229,15 +232,16 @@ Tests run the real route handlers against an in-memory store, fixed test
 keys, a fake clock and a capturing mail relay. They include the RFC 6238
 TOTP vectors, the relay signing protocol, and a print-position comparison
 between the original offline engine and the online one (to 0.01 mm). The
-language tests check that the four dictionaries have the same keys,
+language tests check that the two dictionaries have the same keys,
 placeholders and plural forms, that no English is hard-coded in page code
 or markup (reasoned exceptions in `source/test/i18n-allow.js`), the
-right-to-left markup, and that the print is the same in every language.
+right-to-left markup, that the English print is unchanged and that the
+Arabic amount in words is correct and printed right to left.
 
 ### Translating
 
-Translators edit only the values in `source/public/js/i18n/ar.js`,
-`ar-AE.js` and `ar-EG.js`; the rules are at the top of each file (keep every
+Translators edit only the values in `source/public/js/i18n/ar.js`; the
+rules are at the top of the file (keep every
 key and `{placeholder}`, give all six plural forms, no HTML, Western
 digits). A key missing in a language is shown in English. After
 changing `mail.*` texts run `node scripts/build-mail-text.js` and paste the

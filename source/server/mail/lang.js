@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { DEFAULT_LANG, isLang } from '../../public/js/shared/langs.js';
+import { DEFAULT_LANG, normaliseLang } from '../../public/js/shared/langs.js';
 import { requestLang } from '../http/cookies.js';
 
 /**
@@ -23,7 +23,8 @@ import { requestLang } from '../http/cookies.js';
 export function mailLang(ctx, stored, opts = {}) {
   if (opts.self) {
     const asked = requestLang(ctx && ctx.req);
-    if (isLang(asked)) return asked;
+    if (normaliseLang(asked)) return normaliseLang(asked);
   }
-  return isLang(stored) ? stored : DEFAULT_LANG;
+  // A language stored by an earlier version (ar-AE, ar-EG) is sent as ar.
+  return normaliseLang(stored) || DEFAULT_LANG;
 }

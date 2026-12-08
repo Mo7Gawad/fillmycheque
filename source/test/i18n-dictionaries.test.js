@@ -11,14 +11,12 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import en from '../public/js/i18n/en.js';
 import ar from '../public/js/i18n/ar.js';
-import arAE from '../public/js/i18n/ar-AE.js';
-import arEG from '../public/js/i18n/ar-EG.js';
 import { LANGS, PLURAL_CATEGORIES } from '../public/js/shared/langs.js';
 import { stringLiterals } from './helpers/i18n-scan.js';
 import { buildMailText } from '../scripts/build-mail-text.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DICTS = { en, ar, 'ar-AE': arAE, 'ar-EG': arEG };
+const DICTS = { en, ar };
 const PLACEHOLDER_RE = /\{([A-Za-z][A-Za-z0-9]*)\}/g;
 
 const placeholders = (text) => new Set([...text.matchAll(PLACEHOLDER_RE)].map((m) => m[1]));
@@ -40,10 +38,10 @@ describe('dictionaries', () => {
     for (const dict of Object.values(DICTS)) assert.equal(Object.isFrozen(dict), true);
   });
 
-  it('the Arabic dictionaries have the same keys', () => {
-    const keys = Object.keys(ar).sort();
-    assert.deepEqual(Object.keys(arAE).sort(), keys);
-    assert.deepEqual(Object.keys(arEG).sort(), keys);
+  it('only English and Arabic are offered; the dictionaries of earlier variants are gone', () => {
+    assert.deepEqual([...LANGS], ['en', 'ar']);
+    const files = readdirSync(path.join(ROOT, 'public', 'js', 'i18n')).sort();
+    assert.deepEqual(files, ['ar.js', 'en.js']);
   });
 
   it('every English key is in every language, with all plural forms', () => {

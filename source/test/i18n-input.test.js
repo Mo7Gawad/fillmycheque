@@ -10,8 +10,6 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatRecoveryTyping, normaliseRecoveryInput } from '../public/js/admin/codes.js';
 import ar from '../public/js/i18n/ar.js';
-import arAE from '../public/js/i18n/ar-AE.js';
-import arEG from '../public/js/i18n/ar-EG.js';
 import { formatDuration, formatMinutes } from '../public/js/lib/format.js';
 import { bindAttr, useLang } from '../public/js/lib/i18n.js';
 import { cleanNumberText } from '../public/js/lib/number-field.js';
@@ -70,12 +68,9 @@ describe('durations are counted words', () => {
     assert.equal(formatMinutes(2), 'دقيقتين');
     assert.equal(formatMinutes(185), '3 ساعات و5 دقائق');
     assert.equal(formatDuration(7), '7 ثوانٍ');
-    await useLang('ar-EG');
-    assert.equal(formatMinutes(4), '4 دقايق');
+    assert.equal(formatMinutes(4), '4 دقائق');
     // "د" reads as dirham next to amounts in the UAE.
-    await useLang('ar-AE');
-    assert.equal(formatMinutes(15), '15 دقيقة');
-    for (const key of ['fmt.dur.h#other', 'fmt.dur.min#other', 'fmt.dur.s#other']) assert.doesNotMatch(arAE[key], /\} [دسث]$/, key);
+    for (const key of ['fmt.dur.h#other', 'fmt.dur.min#other', 'fmt.dur.s#other']) assert.doesNotMatch(ar[key], /\} [دسث]$/, key);
     await useLang('en');
   });
 
@@ -87,7 +82,7 @@ describe('durations are counted words', () => {
 
 describe('Arabic wording', () => {
   it('quotes names with « » (the authenticator entry name stays as it is)', () => {
-    for (const [lang, dict] of Object.entries({ ar, 'ar-AE': arAE, 'ar-EG': arEG })) {
+    for (const [lang, dict] of Object.entries({ ar })) {
       for (const [key, value] of Object.entries(dict)) {
         const rest = value.replaceAll('“fillmycheque · admin”', '');
         assert.doesNotMatch(rest, /[“”‘’‹›"]/, lang + ' ' + key);
@@ -96,11 +91,11 @@ describe('Arabic wording', () => {
   });
 
   it('right-to-left arrows point back at the old value', () => {
-    for (const dict of [ar, arAE, arEG]) assert.doesNotMatch(dict['detail.change'], /→/);
+    for (const dict of [ar]) assert.doesNotMatch(dict['detail.change'], /→/);
   });
 
   it('the confirm text quoted in the error is the checkbox text', () => {
-    for (const dict of [ar, arAE, arEG]) assert.ok(dict['admin.err.confirmRequired'].includes(dict['admin.support.confirmOverwrite']));
+    for (const dict of [ar]) assert.ok(dict['admin.err.confirmRequired'].includes(dict['admin.support.confirmOverwrite']));
   });
 });
 

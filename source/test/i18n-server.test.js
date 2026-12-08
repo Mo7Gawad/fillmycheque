@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as adminAccount from '../server/repo/admin-account.js';
-import { getUser } from '../server/repo/users.js';
+import { getUser, userPath } from '../server/repo/users.js';
 import { adminApi, setupAdminApp, stepUp } from './helpers/admin.js';
 import { CookieJar } from './helpers/http.js';
 import { addUser, api, lastCode, makeAuthApp, signIn } from './helpers/auth.js';
@@ -23,20 +23,27 @@ describe('PATCH /api/me { lang }', () => {
     const t = await setup();
     assert.equal((await api(t.app, 'GET', '/api/me', undefined, t.jar)).json.lang, null);
     let before = t.store.writes;
-    const res = await api(t.app, 'PATCH', '/api/me', { lang: 'ar-AE' }, t.jar);
+    const res = await api(t.app, 'PATCH', '/api/me', { lang: 'ar' }, t.jar);
     assert.equal(res.status, 200);
-    assert.deepEqual(res.json, { ok: true, name: 'Layla Noor', lang: 'ar-AE' });
+    assert.deepEqual(res.json, { ok: true, name: 'Layla Noor', lang: 'ar' });
     assert.equal(t.store.writes - before, 1);
-    assert.equal((await getUser(t.ctx, t.user.id)).user.lang, 'ar-AE');
+    assert.equal((await getUser(t.ctx, t.user.id)).user.lang, 'ar');
     before = t.store.writes;
-    assert.equal((await api(t.app, 'PATCH', '/api/me', { lang: 'ar-AE' }, t.jar)).status, 200);
+    assert.equal((await api(t.app, 'PATCH', '/api/me', { lang: 'ar' }, t.jar)).status, 200);
     assert.equal(t.store.writes, before);
-    assert.equal((await api(t.app, 'GET', '/api/me', undefined, t.jar)).json.lang, 'ar-AE');
+    assert.equal((await api(t.app, 'GET', '/api/me', undefined, t.jar)).json.lang, 'ar');
+  });
+
+  it('takes a code of an earlier version (a page open from before) as ar', async () => {
+    const t = await setup();
+    const res = await api(t.app, 'PATCH', '/api/me', { lang: 'ar-EG' }, t.jar);
+    assert.deepEqual(res.json, { ok: true, name: 'Layla Noor', lang: 'ar' });
+    assert.equal((await t.ctx.secureStore.getJson(userPath(t.user.id))).value.lang, 'ar');
   });
 
   it('accepts only the fixed languages', async () => {
     const t = await setup();
-    for (const lang of ['fr', 'AR', 'ar-SA', '', null, 3]) {
+    for (const lang of ['fr', 'AR', 'ar-SA', 'ar-ae', '', null, 3]) {
       const res = await api(t.app, 'PATCH', '/api/me', { lang }, t.jar);
       assert.equal(res.status, 400);
       assert.deepEqual(res.json, { error: 'invalid_input', field: 'lang' });
@@ -50,11 +57,12 @@ describe('emails in the recipient language', () => {
     const t = makeAuthApp();
     await addUser(t.ctx, { email: 'layla@example.net' });
     const jar = new CookieJar();
+    // A cookie set by an earlier version is stored as ar.
     jar.store(['fmc_lang=ar-EG; Path=/']);
     await api(t.app, 'POST', '/api/auth/signin', { email: 'layla@example.net', password: 'Tangerine-Orbit-42' }, jar);
     await api(t.app, 'POST', '/api/auth/verify', { code: lastCode(t.mail, 'signin_code') }, jar);
     const found = await userByEmail(t, 'layla@example.net');
-    assert.equal(found.lang, 'ar-EG');
+    assert.equal(found.lang, 'ar');
   });
 
   it('sends codes anybody can ask for in the stored language, not the asker\'s', async () => {
@@ -92,10 +100,10 @@ describe('emails in the recipient language', () => {
   it('invites in the language the admin picked', async () => {
     const t = await setupAdminApp();
     await stepUp(t);
-    const res = await adminApi(t, 'POST', '/api/admin/users/invite', { email: 'new@example.net', name: 'New Person', lang: 'ar-AE' });
+    const res = await adminApi(t, 'POST', '/api/admin/users/invite', { email: 'new@example.net', name: 'New Person', lang: 'ar' });
     assert.equal(res.status, 200);
-    assert.deepEqual(t.mail.captured.at(-1), { template: 'invited', to: 'new@example.net', data: { name: 'New Person' }, lang: 'ar-AE' });
-    assert.equal((await getUser(t.ctx, res.json.id)).user.lang, 'ar-AE');
+    assert.deepEqual(t.mail.captured.at(-1), { template: 'invited', to: 'new@example.net', data: { name: 'New Person' }, lang: 'ar' });
+    assert.equal((await getUser(t.ctx, res.json.id)).user.lang, 'ar');
     await stepUp(t);
     const bad = await adminApi(t, 'POST', '/api/admin/users/invite', { email: 'x@example.net', name: 'X', lang: 'xx' });
     assert.deepEqual(bad.json, { error: 'invalid_input', field: 'lang' });
@@ -114,6 +122,48 @@ describe('emails in the recipient language', () => {
     assert.equal((await adminAccount.get(t.ctx)).account.lang, 'ar');
     assert.equal((await adminApi(t, 'GET', '/api/admin/me')).json.lang, 'ar');
     assert.equal((await adminApi(t, 'PATCH', '/api/admin/me', { lang: 'de' })).status, 400);
+  });
+});
+
+describe('languages stored by an earlier version (ar-AE, ar-EG)', () => {
+  // Writes the stored record as an earlier version left it.
+  async function storeRaw(t, path, patch) {
+    const found = await t.ctx.secureStore.getJson(path);
+    await t.ctx.secureStore.putJson(path, { ...found.value, ...patch }, { ifMatch: found.etag });
+  }
+
+  it('reads a user record as ar without writing, and stores ar on the next write', async () => {
+    const t = await setup();
+    await storeRaw(t, userPath(t.user.id), { lang: 'ar-AE' });
+    const before = t.store.writes;
+    assert.equal((await getUser(t.ctx, t.user.id)).user.lang, 'ar');
+    assert.equal((await api(t.app, 'GET', '/api/me', undefined, t.jar)).json.lang, 'ar');
+    // Picking Arabic again is no change: no write just to rename the code.
+    assert.equal((await api(t.app, 'PATCH', '/api/me', { lang: 'ar' }, t.jar)).status, 200);
+    assert.equal(t.store.writes, before);
+    assert.equal((await t.ctx.secureStore.getJson(userPath(t.user.id))).value.lang, 'ar-AE');
+    // A write that happens anyway (a new name) stores ar.
+    assert.equal((await api(t.app, 'PATCH', '/api/me', { name: 'Layla N' }, t.jar)).status, 200);
+    assert.equal((await t.ctx.secureStore.getJson(userPath(t.user.id))).value.lang, 'ar');
+  });
+
+  it('sends emails to such an account in ar', async () => {
+    const t = await setup();
+    await storeRaw(t, userPath(t.user.id), { lang: 'ar-EG' });
+    t.clock.advance(5 * 60 * 1000);
+    await api(t.app, 'POST', '/api/auth/signin', { email: 'layla@example.net', password: 'Tangerine-Orbit-42' }, new CookieJar());
+    assert.equal(t.mail.captured.at(-1).template, 'signin_code');
+    assert.equal(t.mail.captured.at(-1).lang, 'ar');
+  });
+
+  it('reads the admin record as ar', async () => {
+    const t = await setupAdminApp();
+    await storeRaw(t, adminAccount.ADMIN_ACCOUNT_PATH, { lang: 'ar-EG' });
+    assert.equal((await adminAccount.get(t.ctx)).account.lang, 'ar');
+    assert.equal((await adminApi(t, 'GET', '/api/admin/me')).json.lang, 'ar');
+    const before = t.store.writes;
+    await adminApi(t, 'PATCH', '/api/admin/me', { lang: 'ar' });
+    assert.equal(t.store.writes, before);
   });
 });
 

@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { amountWords, parseAmount } from './words.js';
+import { amountWordsFor, parseAmount, wordsLang } from './words.js';
 
 /*
  * Field anchors in mm from the scan's top-left corner, measured from the
@@ -37,6 +37,18 @@ export const PT_MM = 25.4 / 72;
 
 /** Sample values used by the test print when a field is empty. */
 export const SAMPLE = Object.freeze({ payee: 'SAMPLE BENEFICIARY NAME', amount: Object.freeze({ dh: 12345, fils: 50 }), date: '31-12-2026' });
+
+/** Sample beneficiary of the test print when the words are in Arabic (same amount and date). */
+export const SAMPLE_PAYEE_AR = 'اسم المستفيد للتجربة';
+
+/** Grey placeholders of the amount in words while positions are unlocked, per language of the words. */
+export const GHOST_WORDS = Object.freeze({
+  en: Object.freeze(['Twelve Thousand Three Hundred Dirhams Only', '(line 2, used only for long amounts)']),
+  ar: Object.freeze(['فقط اثنا عشر ألفاً وثلاثمائة درهم لا غير', 'السطر الثاني للمبالغ الطويلة فقط'])
+});
+
+/** Fields printed right to left, anchored at their right edge (x + w), when the words are in Arabic. */
+export const RTL_FIELDS = Object.freeze(['words1', 'words2']);
 
 /** Calibration crosses of the test print: [x, y, label] in mm from the cheque's edges. */
 export const CROSSES = Object.freeze([[20, 20, 'A'], [175, 75, 'B']]);
@@ -94,6 +106,7 @@ export function fitPt(t, w, start, measure = widthMM) {
 
 /**
  * Splits the words over two lines: as many words as fit line 1, the rest on line 2.
+ * Words stay in reading order, so in right-to-left text line 1 also gets the first words.
  * @param {string} text
  * @param {number} pt
  * @param {(t: string, pt: number) => number} [measure]
@@ -132,11 +145,17 @@ export function ddmmyyyy(v) {
  * unlocked, auto size on one line shrinking by 0.25 down to 8 pt, else
  * wrapping at 11 pt stepping 0.5 down to 7; a fixed size wraps at that size;
  * line 2 always uses line 1's size.
+ *
+ * With `lang` Arabic the amount is in Arabic words, printed right to left:
+ * the words items also carry `dir: 'rtl'`, `rightMm` (the field's x + w,
+ * where the text ends) and `widthMm` (w), and line 1 holds the first words.
+ * Any other language gives exactly the English layout.
  * @param {{ sample?: boolean, fields: Record<string, { x: number, y: number, pt: number|null }>,
  *   nudge: { x: number, y: number }, values: { date: string, payee: string, amount: string },
- *   toggles: { date: boolean, payee: boolean, amount: boolean }, editing?: boolean,
+ *   toggles: { date: boolean, payee: boolean, amount: boolean }, editing?: boolean, lang?: string,
  *   wordsFor?: (a: { dh: number, fils: number }) => string, measure?: (t: string, pt: number) => number }} opts
- * @returns {{ items: Array<{ field: string, text: string, pt: number, leftMm: number, topMm: number, ghost: boolean }>,
+ * @returns {{ items: Array<{ field: string, text: string, pt: number, leftMm: number, topMm: number, ghost: boolean,
+ *   dir?: 'rtl', rightMm?: number, widthMm?: number }>,
  *   crosses: Array<{ x: number, y: number, label: string }>, usedPt: Record<string, number> }}
  */
 export function computeLayout(opts) {
@@ -145,6 +164,8 @@ export function computeLayout(opts) {
   const nudge = opts.nudge || { x: 0, y: 0 };
   const values = opts.values || { date: '', payee: '', amount: '' };
   const toggles = opts.toggles || { date: true, payee: true, amount: true };
+  const lang = wordsLang(opts.lang);
+  const rtl = lang === 'ar';
   const F = {};
   for (const k of FIELD_KEYS) {
     const f = opts.fields && opts.fields[k] ? opts.fields[k] : DEFAULT_FIELDS[k];
@@ -157,7 +178,7 @@ export function computeLayout(opts) {
     const f = F[field];
     pt = pt || fitPt(text, f.w, f.pt, measure);
     usedPt[field] = pt;
-    items.push({
+    const item = {
       field,
       text,
       pt,
@@ -165,11 +186,18 @@ export function computeLayout(opts) {
       // Place the baseline on the line.
       topMm: f.y + SCAN_DY - pt * PT_MM * 0.78 + +nudge.y,
       ghost: !!ghost
-    });
+    };
+    if (rtl && RTL_FIELDS.includes(field)) {
+      // Arabic words end at the right edge of the field box.
+      item.dir = 'rtl';
+      item.rightMm = item.leftMm + f.w;
+      item.widthMm = f.w;
+    }
+    items.push(item);
   }
 
   const crosses = sample ? CROSSES.map(([x, y, label]) => ({ x, y, label })) : [];
-  const payee = (values.payee || '').trim() || (sample ? SAMPLE.payee : '');
+  const payee = (values.payee || '').trim() || (sample ? (rtl ? SAMPLE_PAYEE_AR : SAMPLE.payee) : '');
   const a = parseAmount(values.amount) || (sample ? { ...SAMPLE.amount } : null);
   const date = ddmmyyyy(values.date) || (sample ? SAMPLE.date : '');
 
@@ -181,12 +209,12 @@ export function computeLayout(opts) {
   if (payee && on('payee')) put('payee', payee);
   else if (editing) put('payee', 'BENEFICIARY NAME', 0, true);
   if (!(a && on('amount')) && editing) {
-    put('words1', 'Twelve Thousand Three Hundred Dirhams Only', PT, true);
-    put('words2', '(line 2, used only for long amounts)', PT, true);
+    put('words1', GHOST_WORDS[lang][0], PT, true);
+    put('words2', GHOST_WORDS[lang][1], PT, true);
     put('figures', '**12,345.50**', 0, true);
   }
   if (a && on('amount')) {
-    const words = sample || !opts.wordsFor ? amountWords(a) : opts.wordsFor(a);
+    const words = sample || !opts.wordsFor ? amountWordsFor(a, lang) : opts.wordsFor(a);
     let pt;
     let l1;
     let l2;
@@ -216,7 +244,7 @@ export function computeLayout(opts) {
     }
     put('words1', l1, pt);
     if (l2) put('words2', l2, pt);
-    else if (editing) put('words2', '(line 2, used only for long amounts)', pt, true);
+    else if (editing) put('words2', GHOST_WORDS[lang][1], pt, true);
     put('figures', figures(a));
   }
   return { items, crosses, usedPt };
@@ -272,7 +300,7 @@ export function createCheque({ sheetEl, chequeEl, root }) {
     /**
      * Redraws the cheque. Returns the size used for each text.
      * @param {{ sample?: boolean, fields: object, nudge: object, values: object, toggles: object, editing?: boolean,
-     *   hlField?: string|null, wordsFor?: Function }} opts
+     *   hlField?: string|null, lang?: string, wordsFor?: Function }} opts
      */
     render(opts) {
       const layout = computeLayout(opts);
@@ -286,6 +314,14 @@ export function createCheque({ sheetEl, chequeEl, root }) {
         d.style.fontSize = item.pt + 'pt';
         d.style.left = item.leftMm + 'mm';
         d.style.top = item.topMm + 'mm';
+        if (item.dir === 'rtl') {
+          // The box spans the field; right-to-left text starts at its right
+          // edge, and a line too long for it overflows to the left.
+          d.dir = 'rtl';
+          d.lang = 'ar';
+          d.style.width = item.widthMm + 'mm';
+          d.style.textAlign = 'right';
+        }
         chequeEl.appendChild(d);
       }
       return layout.usedPt;

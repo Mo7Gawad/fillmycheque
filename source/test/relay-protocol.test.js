@@ -393,7 +393,35 @@ describe('email language (Node client and Code.gs)', () => {
       return new Response(JSON.stringify({ ok: true, remaining: 5 }), { status: 200 });
     };
     const client = createRelayClient({ url: 'https://relay.example/exec', secret: SECRET, clock: createClock(NOW), fetchImpl });
-    assert.deepEqual(await client.send('password_changed', 'a@example.com', {}, 'ar-EG'), { ok: true, remaining: 5 });
+    assert.deepEqual(await client.send('password_changed', 'a@example.com', {}, 'ar'), { ok: true, remaining: 5 });
     assert.equal(calls, 2);
+  });
+
+  it('accepts only ar besides English; earlier codes are refused by the relay', () => {
+    const relay = loadRelay({ mailText: MAIL_TEXT_GS });
+    assert.deepEqual(Object.keys(relay.context.MAIL_LANGS), ['ar']);
+    for (const lang of ['ar-AE', 'ar-EG', 'en', 'AR']) {
+      assert.deepEqual(relay.post(signed(sendPayload({ lang }))), { ok: false, error: 'bad_request' }, lang);
+    }
+    assert.deepEqual(Object.keys(relay.context.MAIL_TEXT), ['ar']);
+  });
+
+  it('sends an earlier stored code (ar-AE, ar-EG) as ar, to the current and the previous relay', async () => {
+    // The previous Code.gs also accepted ar-AE and ar-EG; ar works with both.
+    const previous = 'var MAIL_LANGS = { en: true, ar: true, "ar-AE": true, "ar-EG": true };\n' + MAIL_TEXT_GS;
+    for (const mailText of [MAIL_TEXT_GS, previous]) {
+      const payloads = [];
+      const relay = loadRelay({ mailText });
+      const fetchImpl = async (url, init) => {
+        payloads.push(JSON.parse(Buffer.from(JSON.parse(init.body).p, 'base64url').toString('utf8')));
+        return new Response(relay.context.doPost({ postData: { contents: init.body } }).getContent(), { status: 200 });
+      };
+      const client = createRelayClient({ url: 'https://relay.example/exec', secret: SECRET, clock: createClock(NOW), fetchImpl });
+      await client.send('password_changed', 'a@example.com', {}, 'ar-AE');
+      await client.send('password_changed', 'a@example.com', {}, 'ar-EG');
+      assert.deepEqual(payloads.map((p) => p.lang), ['ar', 'ar']);
+      assert.equal(relay.state.sent.length, 2);
+      for (const msg of relay.state.sent) assert.match(msg.htmlBody, /^<div dir="rtl" lang="ar"/);
+    }
   });
 });

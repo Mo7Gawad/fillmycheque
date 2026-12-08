@@ -87,8 +87,10 @@ var MAIL_EN = {
   'mail.digest.link': 'Open the admin page'
 };
 
-// Languages the relay accepts besides English (the server leaves `lang` out for English).
-var MAIL_LANGS = { en: true, ar: true, 'ar-AE': true, 'ar-EG': true };
+// Languages the relay accepts besides English (the server leaves `lang` out
+// for English). Any other code is refused with bad_request, and the server
+// then sends the email again in English.
+var MAIL_LANGS = { ar: true };
 
 /**
  * Fixed email templates. `keys` lists the data each template needs (all

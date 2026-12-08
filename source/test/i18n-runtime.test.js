@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import en from '../public/js/i18n/en.js';
-import { formatNumber, getLang, splitTemplate, t, tParts, useLang } from '../public/js/lib/i18n.js';
-import { bestMatch, isLang, isRtl, pluralCategory, toWesternDigits } from '../public/js/shared/langs.js';
+import { LANG_STORAGE_KEY, formatNumber, getLang, savedLang, splitTemplate, t, tParts, useLang } from '../public/js/lib/i18n.js';
+import { bestMatch, isLang, isRtl, normaliseLang, pluralCategory, toWesternDigits } from '../public/js/shared/langs.js';
 import { pickedLang, requestLang } from '../server/http/cookies.js';
 import { mailLang } from '../server/mail/lang.js';
 
@@ -64,9 +64,27 @@ describe('t()', () => {
 });
 
 describe('language choice', () => {
+  it('reads a choice saved by an earlier version (ar-AE, ar-EG) as ar', async () => {
+    const saved = globalThis.window;
+    try {
+      for (const [stored, expected] of [['ar-AE', 'ar'], ['ar-EG', 'ar'], ['ar', 'ar'], ['en', 'en'], ['fr', null], [null, null]]) {
+        globalThis.window = { localStorage: { getItem: (k) => (k === LANG_STORAGE_KEY ? stored : null) } };
+        assert.equal(savedLang(), expected, String(stored));
+      }
+    } finally {
+      if (saved === undefined) delete globalThis.window;
+      else globalThis.window = saved;
+    }
+    assert.equal(await useLang('ar-EG', Object.freeze({})), 'ar');
+    assert.equal(getLang(), 'ar');
+    assert.equal(await useLang('ar-XX'), 'en');
+  });
+
   it('matches browser languages in order, else English', () => {
-    assert.equal(bestMatch(['fr-FR', 'ar-AE', 'en']), 'ar-AE');
-    assert.equal(bestMatch(['ar-EG']), 'ar-EG');
+    assert.equal(bestMatch(['fr-FR', 'ar-AE', 'en']), 'ar');
+    assert.equal(bestMatch(['ar-EG']), 'ar');
+    assert.equal(bestMatch(['ar_AE']), 'ar');
+    assert.equal(bestMatch(['AR-ae-u-nu-latn']), 'ar');
     assert.equal(bestMatch(['ar-SA', 'en']), 'ar');
     assert.equal(bestMatch(['en-GB', 'ar']), 'en');
     assert.equal(bestMatch(['de']), 'en');
@@ -75,18 +93,29 @@ describe('language choice', () => {
 
   it('knows which languages read right to left', () => {
     assert.equal(isRtl('en'), false);
-    for (const lang of ['ar', 'ar-AE', 'ar-EG']) assert.equal(isRtl(lang), true);
-    assert.equal(isLang('ar-ae'), false);
+    assert.equal(isRtl('ar'), true);
+    for (const lang of ['ar-AE', 'ar-EG', 'ar-ae']) assert.equal(isLang(lang), false);
     assert.equal(pluralCategory('ar', 11), 'many');
     assert.equal(pluralCategory('ar', 0), 'zero');
   });
 
+  it('reads the codes of earlier versions (ar-AE, ar-EG) as ar, nothing else', () => {
+    assert.equal(normaliseLang('en'), 'en');
+    assert.equal(normaliseLang('ar'), 'ar');
+    assert.equal(normaliseLang('ar-AE'), 'ar');
+    assert.equal(normaliseLang('ar-EG'), 'ar');
+    for (const value of ['ar-SA', 'ar-ae', 'AR', 'fr', '', null, undefined, 7, {}, '__proto__', 'toString']) {
+      assert.equal(normaliseLang(value), null, String(value));
+    }
+  });
+
   it('reads the picked language and Accept-Language on the server', () => {
     const req = (headers) => ({ headers });
-    assert.equal(pickedLang(req({ cookie: 'fmc_lang=ar-EG; other=1' })), 'ar-EG');
+    assert.equal(pickedLang(req({ cookie: 'fmc_lang=ar-EG; other=1' })), 'ar');
+    assert.equal(pickedLang(req({ cookie: 'fmc_lang=ar-AE' })), 'ar');
     assert.equal(pickedLang(req({ cookie: 'fmc_lang=xx' })), null);
     assert.equal(requestLang(req({ cookie: 'fmc_lang=ar', 'accept-language': 'en' })), 'ar');
-    assert.equal(requestLang(req({ 'accept-language': 'fr;q=0.9, ar-AE;q=0.8, en;q=0.5' })), 'ar-AE');
+    assert.equal(requestLang(req({ 'accept-language': 'fr;q=0.9, ar-AE;q=0.8, en;q=0.5' })), 'ar');
     assert.equal(requestLang(req({ 'accept-language': 'en;q=0.2, ar;q=0.9' })), 'ar');
     assert.equal(requestLang(req({})), null);
   });
@@ -95,9 +124,11 @@ describe('language choice', () => {
     const ctx = { req: { headers: { cookie: 'fmc_lang=ar-AE' } } };
     // Anyone can trigger these: only the account's own language counts.
     assert.equal(mailLang(ctx, null), 'en');
-    assert.equal(mailLang(ctx, 'ar-EG'), 'ar-EG');
-    // The signed-in person asked for it from a page in Emirati Arabic.
-    assert.equal(mailLang(ctx, 'en', { self: true }), 'ar-AE');
+    // Codes stored by earlier versions are sent as ar.
+    assert.equal(mailLang(ctx, 'ar-EG'), 'ar');
+    assert.equal(mailLang(ctx, 'ar-AE'), 'ar');
+    // The signed-in person asked for it from a page whose cookie an earlier version set.
+    assert.equal(mailLang(ctx, 'en', { self: true }), 'ar');
     assert.equal(mailLang({ req: { headers: {} } }, 'ar', { self: true }), 'ar');
     assert.equal(mailLang({ req: { headers: {} } }, 'bogus'), 'en');
   });

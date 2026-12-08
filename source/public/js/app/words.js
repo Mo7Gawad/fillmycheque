@@ -1,9 +1,11 @@
 /*
- * fillmycheque - amount to words (as the offline tool) and the "Edit amount in words" control
+ * fillmycheque - amount to words (English as the offline tool, or Arabic) and the "Edit amount in words" control
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
 import { t } from '../lib/i18n.js';
+import { isRtl } from '../shared/langs.js';
+import { amountWordsAr } from './words-ar.js';
 
 /** localStorage key of the edited wording for the current amount. */
 export const CUSTOM_WORDS_KEY = 'fmc.customWords.v1';
@@ -76,6 +78,26 @@ export function amountWords(a) {
 }
 
 /**
+ * The language the amount is written in on the cheque: Arabic words when
+ * the page is in Arabic, otherwise English.
+ * @param {string} [lang] interface language
+ * @returns {'en'|'ar'}
+ */
+export function wordsLang(lang) {
+  return isRtl(lang) ? 'ar' : 'en';
+}
+
+/**
+ * The amount in words in the language of the page (English unless Arabic).
+ * @param {{ dh: number, fils: number }} a
+ * @param {string} [lang] interface language
+ * @returns {string}
+ */
+export function amountWordsFor(a, lang) {
+  return wordsLang(lang) === 'ar' ? amountWordsAr(a) : amountWords(a);
+}
+
+/**
  * The key an edited wording is tied to: the amount text without commas.
  * @param {string} amountText
  * @returns {string}
@@ -85,32 +107,38 @@ export function amountKey(amountText) {
 }
 
 /**
- * True when an edited wording applies to the amount typed now.
- * @param {{ amount: string, text: string }|null} custom
+ * True when an edited wording applies to the amount typed now, in the
+ * language of the page. A wording saved without a language (before Arabic
+ * words existed) is English.
+ * @param {{ amount: string, text: string, lang?: string }|null} custom
  * @param {string} amountText
+ * @param {string} [lang] interface language
  * @returns {boolean}
  */
-export function customActive(custom, amountText) {
+export function customActive(custom, amountText, lang) {
   const key = amountKey(amountText);
-  return !!(custom && custom.text && custom.amount === key && parseAmount(key));
+  return !!(custom && custom.text && custom.amount === key && parseAmount(key) &&
+    wordsLang(custom.lang) === wordsLang(lang));
 }
 
 /**
  * The wording that goes on the cheque: the edited one while it applies,
- * otherwise the automatic words.
- * @param {{ amount: string, text: string }|null} custom
+ * otherwise the automatic words in the language of the page.
+ * @param {{ amount: string, text: string, lang?: string }|null} custom
  * @param {string} amountText
  * @param {{ dh: number, fils: number }} a
+ * @param {string} [lang] interface language
  * @returns {string}
  */
-export function effectiveWords(custom, amountText, a) {
-  return customActive(custom, amountText) ? custom.text : amountWords(a);
+export function effectiveWords(custom, amountText, a, lang) {
+  return customActive(custom, amountText, lang) ? custom.text : amountWordsFor(a, lang);
 }
 
 function readCustom(storage) {
   try {
     const value = JSON.parse(storage.getItem(CUSTOM_WORDS_KEY) || 'null');
-    return value && typeof value.text === 'string' && typeof value.amount === 'string' ? value : null;
+    if (!value || typeof value.text !== 'string' || typeof value.amount !== 'string') return null;
+    return { amount: value.amount, text: value.text, lang: wordsLang(value.lang) };
   } catch {
     return null;
   }
@@ -119,18 +147,23 @@ function readCustom(storage) {
 /**
  * Wires the "Edit amount in words" tick, text box, ✓ button and note, with
  * the offline tool's behaviour: the edited wording is kept only while the
- * amount stays the same, Enter applies, unsaved edits are highlighted.
+ * amount stays the same and applies only in its own language, Enter
+ * applies, unsaved edits are highlighted. The text box reads right to left
+ * for Arabic words.
  * @param {{ amountInput: HTMLInputElement, tick: HTMLInputElement, box: HTMLElement, input: HTMLInputElement,
- *   ok: HTMLButtonElement, note: HTMLElement, onChange: () => void, storage?: Storage }} els
- * @returns {{ words: (a: object) => string, isActive: () => boolean, isDirty: () => boolean,
- *   amountChanged: () => void, sync: (note?: string) => void, clear: () => void }}
+ *   ok: HTMLButtonElement, note: HTMLElement, onChange: () => void, storage?: Storage, getLang?: () => string }} els
+ * @returns {{ words: (a: object) => string, lang: () => string, isActive: () => boolean, isDirty: () => boolean,
+ *   amountChanged: () => void, langChanged: () => void, sync: (note?: string) => void, clear: () => void }}
  */
 export function createWordsEditor(els) {
   const storage = els.storage || window.localStorage;
+  const lang = () => wordsLang(els.getLang ? els.getLang() : 'en');
   let custom = readCustom(storage);
+  // Typed in the text box since the last sync or apply.
+  let typed = false;
 
-  const active = () => customActive(custom, els.amountInput.value);
-  const current = (a) => effectiveWords(custom, els.amountInput.value, a);
+  const active = () => customActive(custom, els.amountInput.value, lang());
+  const current = (a) => effectiveWords(custom, els.amountInput.value, a, lang());
 
   function forget() {
     custom = null;
@@ -145,10 +178,17 @@ export function createWordsEditor(els) {
     return isDirty;
   }
 
+  function direction() {
+    els.input.lang = lang();
+    els.input.dir = lang() === 'ar' ? 'rtl' : 'ltr';
+  }
+
   function sync(note) {
     const a = parseAmount(els.amountInput.value);
     const on = els.tick.checked;
     els.box.hidden = !on;
+    direction();
+    typed = false;
     if (on) {
       els.input.value = a ? current(a) : '';
       els.input.disabled = !a;
@@ -166,9 +206,9 @@ export function createWordsEditor(els) {
     if (!a) return;
     // The ✓ button disables itself once applied; keep keyboard focus nearby.
     const fromOk = typeof document !== 'undefined' && document.activeElement === els.ok;
-    if (!text || text === amountWords(a)) forget();
+    if (!text || text === amountWordsFor(a, lang())) forget();
     else {
-      custom = { amount: amountKey(els.amountInput.value), text };
+      custom = { amount: amountKey(els.amountInput.value), text, lang: lang() };
       storage.setItem(CUSTOM_WORDS_KEY, JSON.stringify(custom));
     }
     els.onChange();
@@ -177,7 +217,10 @@ export function createWordsEditor(els) {
     if (fromOk) els.input.focus();
   }
 
-  els.input.addEventListener('input', dirty);
+  els.input.addEventListener('input', () => {
+    typed = true;
+    dirty();
+  });
   els.input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -193,15 +236,15 @@ export function createWordsEditor(els) {
     sync();
   });
 
-  // A wording saved for another amount is dropped on load (as the offline tool).
-  if (active()) els.tick.checked = true;
-  else {
-    els.tick.checked = false;
-    forget();
-  }
+  // A wording saved for another amount is dropped on load (as the offline
+  // tool); one for the same amount in the other language is kept for it.
+  els.tick.checked = active();
+  if (custom && custom.amount !== amountKey(els.amountInput.value)) forget();
 
   return {
     words: current,
+    /** Language of the words on the cheque: 'en' or 'ar'. */
+    lang,
     isActive: active,
     isDirty: dirty,
     /** Call on every amount input, after the cheque was redrawn. */
@@ -215,6 +258,25 @@ export function createWordsEditor(els) {
         }
       }
       if (els.tick.checked && !dirty()) sync();
+    },
+    /**
+     * Call after the page language changed. An edited wording applies only
+     * in its own language and stays saved for it; unsaved typing is kept.
+     */
+    langChanged() {
+      if (custom) {
+        if (active()) els.tick.checked = true;
+        els.onChange();
+      }
+      if (!els.tick.checked) return;
+      if (typed) {
+        direction();
+        dirty();
+        els.note.className = 'wnote warn';
+        els.note.textContent = t('app.words.langKept');
+        return;
+      }
+      sync(custom && custom.amount === amountKey(els.amountInput.value) && !active() ? t('app.words.langReset') : undefined);
     },
     sync,
     /** Forgets the edited wording (used on log out). */

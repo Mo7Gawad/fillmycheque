@@ -74,13 +74,14 @@ Principles that drive every decision below:
   Google Apps Script mail relay on the owner's Gmail. One runtime dependency:
   `@vercel/blob`.
 * **Printing is identical to V1.** Same constants, same text fitting, same
-  print CSS.
+  print CSS. In English the print is byte for byte V1's; in Arabic only the
+  amount in words differs (Arabic words, right to left, section 13).
 * **Small and boring.** Plain HTML, CSS and vanilla ES modules. No framework,
   no build step, no CDN, no external fonts or scripts.
-* **Four interface languages.** English (the source text), Modern Standard
-  Arabic (`ar`), Emirati Arabic (`ar-AE`) and Egyptian Arabic (`ar-EG`), with
-  a right-to-left layout for Arabic (section 12.5). The printed cheque is the
-  same in every language.
+* **Two interface languages.** English (the source text) and formal Modern
+  Standard Arabic (`ar`), with a right-to-left layout for Arabic (section
+  12.5). With Arabic selected the amount in words is printed in Arabic
+  (section 13); everything else on the cheque is the same in both.
 
 Roles:
 
@@ -166,13 +167,15 @@ source/
                           lang-switch.js (language switcher), detail-text.js
                           (stored English details shown in the page language),
                           number-field.js (number fields with Western digits)
-    js/i18n/              en.js (source text), ar.js, ar-AE.js, ar-EG.js
+    js/i18n/              en.js (source text), ar.js
     js/shared/            password-policy.js, common-passwords.js, limits.js,
-                          langs.js (language list, browser match, plural rules)
+                          langs.js (language list, browser match, plural rules,
+                          earlier codes read as ar)
                           (imported by both browser and server)
     js/pages/             signin.js, request.js, setup.js, reset.js,
                           admin-setup.js
-    js/app/               main.js, cheque.js (V1 port), words.js, positions.js,
+    js/app/               main.js, cheque.js (V1 port), words.js, words-ar.js
+                          (amount in Arabic words), positions.js,
                           templates.js, photos.js, photo-db.js, profile.js,
                           banners.js, offline.js, endpoints.js, workspace.js,
                           print-report.js
@@ -507,7 +510,7 @@ on read and dropped on write.
             "dayFails": 0, "dayStart": null, "lockedUntil": null, "warnedAt": null },
   "lastSigninAt": null,
   "activitySeenAt": null,
-  "lang": "en | ar | ar-AE | ar-EG | null"
+  "lang": "en | ar | null"
 }
 ```
 
@@ -516,7 +519,10 @@ It is set when the admin invites (the language the admin picks) and inside
 the first sign-in write from the `fmc_lang` cookie, and changed with
 `PATCH /api/me` only when it differs. A request for access stores no
 language: anybody can request access for any address, so the approval and
-set-up emails of a request go out in English.
+set-up emails of a request go out in English. Records written by an earlier
+version may hold `ar-AE` or `ar-EG`; they are read as `ar` (`normaliseUser`,
+`normaliseLang` in `langs.js`), never refused or shown as stored, and `ar` is
+stored by the next write that happens anyway (no rewrite of all records).
 
 `sessions`: newest first, at most 10; adding an 11th drops the oldest (that
 device is signed out). The profile shows the newest 5 as "Recent sign-ins".
@@ -659,7 +665,7 @@ Action codes (`<act>` in the file name in brackets):
             "dayFails": 0, "dayStart": null, "lockedUntil": null },
   "createdAt": "...",
   "workspaceId": "<22-char id> | null",
-  "lang": "en | ar | ar-AE | ar-EG | null" }
+  "lang": "en | ar | null" }
 ```
 
 `lang` is the console language, used for the admin's own emails (the daily
@@ -701,7 +707,8 @@ prefix and `Secure` are dropped (names become `fmc_s`, etc.).
 One more cookie is not sealed and not HttpOnly: `fmc_lang` (the language
 code picked on the pages, `SameSite=Strict; Path=/`, `Secure` on HTTPS, one
 year). The pages set it; the server only reads it for the language of the
-signed-in person's emails and accepts only the four codes of 12.5.
+signed-in person's emails and accepts only the codes of 12.5 (`en`, `ar`;
+`ar-AE` and `ar-EG` set by an earlier version are read as `ar`).
 
 Admin session fields: `la` = last activity (ms); the cookie is re-issued on
 every authenticated admin request with a new `la` (sliding idle timeout), but
@@ -993,7 +1000,7 @@ never reveal code limits or mail failures; the page offers "send a new code".
 | Method | Path | Auth | Body | Success |
 | --- | --- | --- | --- | --- |
 | GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, lang, saveAllowance: { used, limit, retryAfter } | null }` (`lang`: stored language or null; `id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
-| PATCH | `/api/me` | user | `{ name }`, `{ lang }` or both | `{ ok, name }` (+ `lang` when sent); `lang` must be `en`, `ar`, `ar-AE` or `ar-EG` (`400 invalid_input`, field `lang`); nothing is written when both are unchanged |
+| PATCH | `/api/me` | user | `{ name }`, `{ lang }` or both | `{ ok, name }` (+ `lang` when sent); `lang` must be `en` or `ar` (`400 invalid_input`, field `lang`; `ar-AE` and `ar-EG` from a page of an earlier version are taken as `ar`); nothing is written when both are unchanged |
 | PUT | `/api/me/permissions` | user | `{ editPositions: bool, photo: bool }` | `{ ok, perms }` |
 | POST | `/api/me/password/start` | user | `{ currentPassword, newPassword }` | `{ ok, masked, expiresIn, resendIn }` + flow `pwchange` |
 | POST | `/api/me/password/confirm` | user + flow `pwchange` | `{ code }` | `{ ok }`; bumps version, re-issues this device's session, sends `password_changed` |
@@ -1239,7 +1246,7 @@ Payload:
 ```json
 { "v": 1, "ts": 1765100000000, "nonce": "<22 chars>", "action": "send | quota",
   "template": "signin_code", "to": "user@example.com",
-  "data": { "code": "481902", "name": "Layla" }, "lang": "ar-AE" }
+  "data": { "code": "481902", "name": "Layla" }, "lang": "ar" }
 ```
 
 `lang` is optional and sent only when the email is not in English, so an
@@ -1252,7 +1259,9 @@ notice) and those the admin triggers, uses only the language stored with
 the recipient's account (6.3.1, 6.3.10), else English. A stranger therefore
 cannot choose the language of someone else's email. If the relay answers
 `bad_request` to a request with `lang` (a relay without language support),
-the client sends it once more in English.
+the client sends it once more in English. The only code sent is `ar`; a
+code stored by an earlier version (`ar-AE`, `ar-EG`) is sent as `ar`, which
+the current and the previous `Code.gs` both accept.
 
 The client (`server/mail/relay-client.js`) follows the Apps Script redirect,
 times out after 8 seconds, and returns `{ ok, remaining }` or throws
@@ -1278,8 +1287,9 @@ times out after 8 seconds, and returns `{ ok, remaining }` or throws
    U+1D173-1D17A, tag characters U+E0000-E007F, U+E0100-E01EF), lone
    surrogates and runs of four or more combining marks; the script uses the
    same checks. Unknown keys are rejected. All values are HTML-escaped by
-   the script. `lang`, when present, must be `en`, `ar`, `ar-AE` or `ar-EG`
-   (otherwise `bad_request`); it is not allowed with `action: "quota"`.
+   the script. `lang`, when present, must be `ar` (`MAIL_LANGS`; otherwise
+   `bad_request`, and the server sends the email again in English); it is
+   not allowed with `action: "quota"`.
 6. Quota: `MailApp.getRemainingDailyQuota()`; for non-priority templates,
    refuse with `{ ok: false, error: "quota" }` when 10 or fewer remain.
    Priority templates: `account_locked`, `password_changed`, `admin_digest`,
@@ -1467,7 +1477,8 @@ Rules for all page code:
   CSSOM only (the V1 `innerHTML` in `cross()` becomes DOM building with CSS
   classes).
 * `words.js`: `toWords`, `under1000`, `parseAmount`, `amountWords` exactly as
-  V1 (Dirham/Dirhams, Fils, "Only"), plus the "Edit amount in words" logic.
+  V1 (Dirham/Dirhams, Fils, "Only"), `amountWordsFor(a, lang)` (Arabic words
+  for Arabic, see 13.1), plus the "Edit amount in words" logic.
 * `positions.js`: the Text positions table (locked by default, unlock tick,
   "(changed)" marks, Reset to template), V1 coordinates shown as field value
   plus `SCAN_DX/SCAN_DY`; on phones one card per item with − / + steppers
@@ -1529,7 +1540,7 @@ under 600 px; charts scroll sideways on phones).
 | --- | --- | --- |
 | `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1) |
 | `fmc.printToggles.v1` | localStorage | Print the date / beneficiary / amount ticks |
-| `fmc.customWords.v1` | localStorage | edited amount in words for the current amount |
+| `fmc.customWords.v1` | localStorage | edited amount in words for the current amount and language (`{ amount, text, lang }`; no `lang` means English) |
 | `fmc.<tag>.activeTemplate.v1` | localStorage | id of the template in use |
 | `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions and nudge |
 | `fmc.<tag>.prints.v1` | localStorage | completed print dialogs not yet reported: `{ "yyyy-mm-dd": { r, t } }`, at most 7 days (9.9) |
@@ -1569,12 +1580,18 @@ to clear.
 
 ### 12.5 Languages and right-to-left layout
 
-Languages: `en` (English, the source text), `ar` (Modern Standard Arabic,
-formal), `ar-AE` (Emirati Arabic, polite and professional), `ar-EG`
-(Egyptian Arabic, polite and professional). The list, the browser match and
-the plural rules are in `public/js/shared/langs.js`.
+Languages: `en` (English, the source text) and `ar` (Modern Standard Arabic,
+formal). The list, the browser match and the plural rules are in
+`public/js/shared/langs.js`. Any Arabic browser language (`ar`, `ar-AE`,
+`ar-SA`, ...) matches `ar`.
 
-* **Dictionaries**: `public/js/i18n/en.js`, `ar.js`, `ar-AE.js`, `ar-EG.js`,
+* **Earlier codes**: earlier versions also offered `ar-AE` and `ar-EG`.
+  Wherever a language is read (localStorage `fmc.lang.v1`, the `fmc_lang`
+  cookie, the `lang` of user and admin records, a request body from a page
+  still open) these two are taken as `ar` by `normaliseLang`; they are never
+  refused or shown as stored. Nothing is rewritten in bulk: a record keeps
+  its stored code until a write happens anyway, which stores `ar`.
+* **Dictionaries**: `public/js/i18n/en.js` and `ar.js`,
   each `export default Object.freeze({ ... })` with flat dotted keys grouped
   by area (`common.*`, `auth.*`, `app.*`, `admin.*`, `mail.*`, ...).
   Placeholders are written `{name}`. Counted texts have plural forms
@@ -1618,19 +1635,20 @@ the plural rules are in `public/js/shared/langs.js`.
   ("3 min", "2 h") are counted plurals, so Arabic numbers agree with the
   noun, and no unit is abbreviated to one letter (in the UAE "د" reads as
   dirham).
-* **Not translated**: the printed cheque (amount in words, sample text and
-  layout are the same in every language, 13), the brand and copyright line,
+* **Printed cheque**: with Arabic selected the amount in words, the test
+  print's sample beneficiary and the grey placeholders are Arabic (13);
+  date, beneficiary and figures print the same in both languages.
+* **Not translated**: the brand and copyright line,
   Microsoft Authenticator, the word `DELETE` typed to delete an account.
   Details the server stored in English (audit and activity) are shown in
   the page language by `public/js/lib/detail-text.js`; unknown details are
   shown as stored.
 * **Emails**: see 10.1 and 10.3.
 
-Translators edit only the values in `ar.js`, `ar-AE.js` and `ar-EG.js`
-(the rules are at the top of each file), then run
-`node scripts/build-mail-text.js` and paste `MailText.gs` into the Apps
-Script project. The tests check that all four files have the same keys,
-placeholders and plural forms.
+Translators edit only the values in `ar.js` (the rules are at the top of
+the file), then run `node scripts/build-mail-text.js` and paste
+`MailText.gs` into the Apps Script project. The tests check that both files
+have the same keys, placeholders and plural forms.
 
 ---
 
@@ -1650,10 +1668,63 @@ placeholders and plural forms.
   "Please fill in … first (or untick it).", "Click ✓ in the amount-in-words
   box to apply your edit first…").
 * Printing locks the positions table (as V1).
-* The interface language never changes the print: the preview, sheet and
-  cheque are `direction: ltr` and keep physical positions, `print.css` has
-  no language or direction rules, and the amount in words stays English
-  (`test/i18n-print.test.js` compares the layout in every language).
+* English prints exactly as before: with English selected the layout is
+  byte for byte the V1 one. The preview, sheet and cheque are
+  `direction: ltr` and keep physical positions, and `print.css` has no
+  language or direction rules (`test/i18n-print.test.js`).
+* With Arabic selected only the amount in words changes (13.1). Both words
+  lines (`words1`, `words2`) are printed right to left and anchored at the
+  right edge of their field box: the line's box starts at `x` and is `w` mm
+  wide (`x` and `w` from the field, plus the scan offset and the nudge), it
+  has `dir="rtl"` and `text-align: right` (set on the element with CSSOM),
+  so the text ends at `x + w`; a line too long for the box at the smallest
+  size runs out to the left. The layout items carry `dir: 'rtl'`,
+  `rightMm` and `widthMm`. Size fitting and the split over two lines use
+  the same rules and the same measure (bold Arial on a canvas, which shapes
+  Arabic); words stay in reading order, so line 1 holds the first words.
+  The font is the same (Arial, which has Arabic letters). Date, beneficiary
+  and figures (Western digits) are placed as in English. The test print
+  uses the Arabic words of the sample amount and an Arabic sample
+  beneficiary (`SAMPLE_PAYEE_AR`, placed like any beneficiary); the grey
+  placeholders shown while positions are unlocked are Arabic too.
+* "Edit amount in words" works in both languages: the text box takes the
+  language and direction of the words (`dir="rtl"` for Arabic), and an
+  edited wording is kept with the amount and the language it was written
+  for. A wording only applies in its own language, so the cheque never
+  prints the wrong language: after a language change the automatic words
+  of the new language are used and the edited wording stays saved, coming
+  back when its language is selected again (a wording for another amount
+  is still dropped). Unsaved typing in the text box is kept on a language
+  change, with a note.
+
+### 13.1 Amount in Arabic words (`public/js/app/words-ar.js`)
+
+Formal Arabic as written on UAE cheques: `فقط <dirhams> و<fils> لا غير`,
+for example `فقط ألف وخمسمائة درهم وخمسون فلساً لا غير` (1,500.50). The
+fils part is left out when it is zero; below one dirham only the fils part
+is written. Hundreds are always `مائة` (as UAE banks write it), never
+`مئة`. Parts are joined with `و`. درهم and فلس are masculine, so 3 to 10 take
+the feminine form of the number (`ثلاثة دراهم`). The counted noun follows
+the last part of the number:
+
+| Last part | Form | Examples |
+| --- | --- | --- |
+| 1, 2 | noun alone; after a larger part the count is named and the noun follows once, as UAE banks write it | `درهم واحد`, `درهمان`, `مائة وواحد درهم`, `ألف واثنان درهم`, `مائة وواحد ألف درهم` |
+| 3-10 | plural genitive | `ثلاثة دراهم`, `مائة وعشرة دراهم` |
+| 11-99 | singular accusative | `أحد عشر درهماً`, `واحد وعشرون درهماً` |
+| round hundreds and above | singular genitive | `مائة درهم`, `ألف درهم`, `مليون درهم` |
+
+Thousands, millions and billions follow the same rules: `ألف`, `ألفان`,
+`آلاف`, `ألفاً`; `مليون`, `مليونان`, `ملايين`, `مليوناً`; `مليار`,
+`ملياران`, `مليارات`, `ملياراً`. A dual or a number directly followed by
+the noun it counts takes the construct form: `ألفا درهم` (2,000),
+`مائتا درهم` (200), `مائتا ألف درهم` (200,000), `أحد عشر ألف درهم`
+(11,000), but `ألفان وخمسمائة درهم` (2,500) and `أحد عشر ألفاً وخمسمائة
+درهم` (11,500). One dirham followed by fils is the bare noun, `درهم
+وخمسون فلساً` (1.50), so `واحد وخمسون` cannot be read as 51 fils; one
+dirham alone stays `درهم واحد`. The largest amount is the English one,
+999,999,999,999.99 (`MAX_DIRHAMS`). `test/words-ar.test.js` checks more
+than 60 amounts.
 * A test page comparing a V1 print preview with the online print preview for
   the same inputs must show identical element positions (automated check in
   the main app module's tests: compute positions from both engines and
@@ -1759,12 +1830,14 @@ the terminal; it is never available on Vercel.
   returning `{ status, headers, json, cookies }`; a cookie jar. Tests must not
   need the network or real secrets.
 * Language tests: `i18n-dictionaries` (same keys, placeholders and plural
-  forms in all four files; every key the pages use exists; `Code.gs` and
+  forms in both files; every key the pages use exists; `Code.gs` and
   `MailText.gs` match the dictionaries), `i18n-static` (no hard-coded English
   in page code or markup, with the reasoned exceptions in
   `test/i18n-allow.js`; `lang`/`dir` markup; logical CSS), `i18n-runtime`
   (fallback, placeholders, plurals, language choice, email language),
-  `i18n-print` (print parity), `i18n-server` (one write per change, no
+  `i18n-print` (English print unchanged, Arabic words right to left and
+  anchored at the right edge), `words-ar` (Arabic amount in words),
+  `i18n-server` (one write per change, earlier codes read as `ar`, no
   language stored with an access request) and `i18n-input` (Arabic-Indic
   digits in code, recovery and number fields; counted durations; Arabic
   quotes and arrows; email text safety; bindable attributes).

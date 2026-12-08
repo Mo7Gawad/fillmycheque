@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { isLang } from '../../public/js/shared/langs.js';
+import { normaliseLang } from '../../public/js/shared/langs.js';
 import { newLock } from '../auth/lockout.js';
 import { isId, newId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
@@ -164,7 +164,8 @@ export function normaliseAccount(account) {
     // Owner id of the admin's own templates and photos (SPEC 9.8).
     workspaceId: isId(a.workspaceId) ? a.workspaceId : null,
     // Language of the console and of the admin's emails; null means English.
-    lang: isLang(a.lang) ? a.lang : null
+    // Earlier codes (ar-AE, ar-EG) read as ar; the next write stores ar.
+    lang: normaliseLang(a.lang)
   };
 }
 

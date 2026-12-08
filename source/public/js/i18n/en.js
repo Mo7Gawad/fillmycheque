@@ -1400,6 +1400,8 @@ export default Object.freeze({
   // --- Main app: amount in words ---
   'app.words.applied': 'Applied – the cheque now uses your wording.',
   'app.words.automatic': 'Back to the automatic wording.',
+  'app.words.langKept': 'Language changed – your unsaved text is kept. Click ✓ to apply it, or untick to use the automatic words.',
+  'app.words.langReset': 'Language changed – the automatic words of this language are used. Your edited wording is kept and comes back in its own language.',
   'app.words.needAmount': 'Enter a valid amount first.',
   'app.words.reset': 'Amount changed – the words went back to automatic. Edit again if needed.',
   'app.words.typeHint': 'Type your wording, then click ✓ (or press Enter) to put it on the cheque.'

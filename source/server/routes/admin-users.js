@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { isLang } from '../../public/js/shared/langs.js';
+import { normaliseLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { auditQuietly } from '../auth/admin-factors.js';
 import { updateAdminCookie } from '../auth/admin-guard.js';
@@ -141,8 +141,10 @@ async function invite(ctx) {
   const name = validName(ctx.body.name);
   if (!name) invalidInput('name');
   // Optional: the language of the invitation and of the person's pages.
-  const lang = ctx.body.lang === undefined || ctx.body.lang === null ? null : ctx.body.lang;
-  if (lang !== null && !isLang(lang)) invalidInput('lang');
+  // Codes of earlier versions (an open page from before) are taken as ar.
+  const given = ctx.body.lang === undefined || ctx.body.lang === null ? null : ctx.body.lang;
+  const lang = given === null ? null : normaliseLang(given);
+  if (given !== null && !lang) invalidInput('lang');
   if (email === ctx.config.adminEmail || (await emailIndex.lookup(ctx, email))) {
     throw new HttpError(409, 'email_taken');
   }

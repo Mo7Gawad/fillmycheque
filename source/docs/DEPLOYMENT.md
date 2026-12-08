@@ -165,7 +165,13 @@ with `MAIL_RELAY_SECRET` and builds every email itself.
    For emails in Arabic, add a second script file: click **+** next to
    **Files → Script**, name it `MailText` (the editor adds `.gs`), paste
    the whole content of `source/apps-script/MailText.gs` and click
-   **Save**. Without it every email is sent in English.
+   **Save**. Without it every email is sent in English. When updating an
+   existing relay, replace both files: the current files know only `ar`
+   besides English (the earlier `ar-AE` and `ar-EG` texts are gone; the
+   server sends those accounts `ar`). The server works with the previous
+   `Code.gs` too, and with one that has no language support (it then sends
+   the email again in English), so the order of the updates does not
+   matter.
 4. Show the manifest: click **Project Settings** (gear icon on the left) and
    tick **Show "appsscript.json" manifest file in editor**. Go back to the
    **Editor**, open `appsscript.json`, replace its content with

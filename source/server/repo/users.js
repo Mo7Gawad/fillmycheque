@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { isLang } from '../../public/js/shared/langs.js';
+import { normaliseLang } from '../../public/js/shared/langs.js';
 import { newLock } from '../auth/lockout.js';
 import { isId, newId } from '../crypto/ids.js';
 import { PreconditionFailedError } from '../storage/store.js';
@@ -71,7 +71,8 @@ export function normaliseUser(user) {
     lastSigninAt: isoOrNull(user.lastSigninAt),
     activitySeenAt: isoOrNull(user.activitySeenAt),
     // Language of the pages and emails; null until one is known (emails then go in English).
-    lang: isLang(user.lang) ? user.lang : null
+    // Earlier codes (ar-AE, ar-EG) read as ar; the next write stores ar.
+    lang: normaliseLang(user.lang)
   };
 }
 

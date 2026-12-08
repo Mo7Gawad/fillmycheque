@@ -3,7 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-import { isLang } from '../../public/js/shared/langs.js';
+import { normaliseLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { checkPassword } from '../../public/js/shared/password-policy.js';
 import { clearFlow, codeSentBody, readFlowOrFail, startFlow } from '../auth/flows.js';
@@ -130,11 +130,13 @@ async function patchMe(ctx) {
   if (!hasName && !hasLang) invalidInput('name');
   const name = hasName ? validName(ctx.body.name) : null;
   if (hasName && !name) invalidInput('name');
-  if (hasLang && !isLang(ctx.body.lang)) invalidInput('lang');
+  // Codes of earlier versions (an open page from before) are taken as ar.
+  const lang = hasLang ? normaliseLang(ctx.body.lang) : null;
+  if (hasLang && !lang) invalidInput('lang');
   const saved = await updateSelf(ctx, (user) => {
     const next = { ...user };
     if (hasName) next.name = name;
-    if (hasLang) next.lang = ctx.body.lang;
+    if (hasLang) next.lang = lang;
     return next.name === user.name && next.lang === user.lang ? undefined : next;
   });
   if (saved.changed && hasName) await refreshDirectory(ctx, saved.user);
