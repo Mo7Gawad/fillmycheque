@@ -7,18 +7,20 @@ import { h } from '../lib/dom.js';
 import { createOtpInput } from '../lib/otp-input.js';
 import { showStatus } from '../lib/status.js';
 import { openFormDialog } from './form-dialog.js';
+import { formatMinutes } from '../lib/format.js';
+import { t } from '../lib/i18n.js';
 import { describeAdminError, showAdminError } from './messages.js';
 import { call, markCode, sessionTimes } from './state.js';
 
-/** What each action is called in the step-up sentence. */
+/** Dictionary key of what each action is called in the step-up sentence. */
 export const STEP_UP_VERBS = Object.freeze({
-  approve: 'Approving',
-  invite: 'Inviting someone',
-  block: 'Blocking',
-  unblock: 'Unblocking',
-  remove: 'Removing a user',
-  email: 'Changing an email',
-  support: 'Opening support mode'
+  approve: 'admin.stepup.action.approve',
+  invite: 'admin.stepup.action.invite',
+  block: 'admin.stepup.action.block',
+  unblock: 'admin.stepup.action.unblock',
+  remove: 'admin.stepup.action.remove',
+  email: 'admin.stepup.action.email',
+  support: 'admin.stepup.action.support'
 });
 
 /**
@@ -29,12 +31,10 @@ export const STEP_UP_VERBS = Object.freeze({
  * @returns {string}
  */
 export function stepUpText(action, minutesAgo) {
-  const verb = STEP_UP_VERBS[action] || action || 'This action';
-  let age = '';
-  if (Number.isFinite(minutesAgo)) {
-    age = minutesAgo < 1 ? ' (last one was less than a minute ago)' : ' (last one was ' + minutesAgo + ' min ago)';
-  }
-  return verb + ' needs a fresh code from Microsoft Authenticator' + age + '.';
+  const verb = Object.hasOwn(STEP_UP_VERBS, action || '') ? t(STEP_UP_VERBS[action]) : action || t('admin.stepup.action.other');
+  if (!Number.isFinite(minutesAgo)) return t('admin.stepup.text', { action: verb });
+  if (minutesAgo < 1) return t('admin.stepup.textUnderMinute', { action: verb });
+  return t('admin.stepup.textAge', { action: verb, min: formatMinutes(minutesAgo) });
 }
 
 let pending = null;
@@ -51,8 +51,8 @@ export function askStepUp(action) {
   let otp = null;
   let pendingSubmit = null;
   pending = openFormDialog({
-    title: "Confirm it's you",
-    submitLabel: 'Confirm',
+    title: t('admin.stepup.title'),
+    submitLabel: t('adminSetup.confirm'),
     // After a pause or lock there is nothing to confirm until it ends.
     canSubmit: () => !(pendingSubmit && pendingSubmit.dataset.blocked),
     body: [
@@ -62,7 +62,7 @@ export function askStepUp(action) {
     onOpen(ui) {
       pendingSubmit = ui.submit;
       otp = createOtpInput({
-        label: '6-digit code from Microsoft Authenticator',
+        label: 'admin.codeFromApp',
         onComplete: () => ui.dialog.querySelector('form').requestSubmit()
       });
       ui.dialog.querySelector('.stepup__otp').appendChild(otp.element);
@@ -86,7 +86,7 @@ export function askStepUp(action) {
         otp.setError(true);
         if (err.error === 'paused' || err.error === 'locked') {
           const { kind, parts } = describeAdminError(err, { flow: 'stepup' });
-          showStatus(ui.status, kind, [...parts, ' Cancel and try again later.']);
+          showStatus(ui.status, kind, [...parts, ' ' + t('admin.stepup.tryLater')]);
           otp.setDisabled(true);
           ui.submit.dataset.blocked = '1';
         } else {

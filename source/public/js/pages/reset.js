@@ -4,7 +4,10 @@
  */
 
 import { qs } from '../lib/dom.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { runPasswordFlow } from './password-flow.js';
+
+await initPageLanguage();
 
 runPasswordFlow({
   flow: 'reset',

@@ -3,6 +3,8 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { formatMinutes } from '../lib/format.js';
+import { t } from '../lib/i18n.js';
 import { api } from '../lib/api.js';
 import { LIMITS } from '../shared/limits.js';
 
@@ -107,9 +109,6 @@ export async function call(method, path, body) {
 export function sessionLeftText(ms) {
   if (!Number.isFinite(ms)) return '';
   const minutes = Math.floor(Math.max(0, ms) / 60000);
-  if (minutes < 1) return 'under a minute';
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (!h) return m + ' min';
-  return h + ' h ' + String(m).padStart(2, '0') + ' min';
+  if (minutes < 1) return t('admin.session.underMinute');
+  return formatMinutes(minutes);
 }

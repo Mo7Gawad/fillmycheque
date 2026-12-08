@@ -3,12 +3,14 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { isLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { auditQuietly } from '../auth/admin-factors.js';
 import { updateAdminCookie } from '../auth/admin-guard.js';
 import { sendQuietly } from '../auth/user-account.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
+import { mailLang } from '../mail/lang.js';
 import * as adminAccount from '../repo/admin-account.js';
 import { countEvent } from '../repo/analytics.js';
 import * as directory from '../repo/directory.js';
@@ -138,6 +140,9 @@ async function invite(ctx) {
   const email = requireEmail(ctx.body.email, 'email');
   const name = validName(ctx.body.name);
   if (!name) invalidInput('name');
+  // Optional: the language of the invitation and of the person's pages.
+  const lang = ctx.body.lang === undefined || ctx.body.lang === null ? null : ctx.body.lang;
+  if (lang !== null && !isLang(lang)) invalidInput('lang');
   if (email === ctx.config.adminEmail || (await emailIndex.lookup(ctx, email))) {
     throw new HttpError(409, 'email_taken');
   }
@@ -145,13 +150,13 @@ async function invite(ctx) {
   if (counts.total >= ctx.config.maxUsers) throw new HttpError(409, 'user_limit');
 
   // The place is reserved against MAX_USERS in one conditional write first.
-  const user = buildUser(ctx, { email, name, status: 'active', invited: true });
+  const user = buildUser(ctx, { email, name, status: 'active', invited: true, lang });
   if (!(await directory.reserveEntry(ctx, directory.entryFromUser(user, { templates: 0 }), { maxUsers: ctx.config.maxUsers }))) {
     throw new HttpError(409, 'user_limit');
   }
   // The create-only claim settles a race with a request for the same email.
   if (!(await createReservedUser(ctx, user))) throw new HttpError(409, 'email_taken');
-  const mailSent = await sendQuietly(ctx, 'invited', email, { name });
+  const mailSent = await sendQuietly(ctx, 'invited', email, { name }, mailLang(ctx, lang));
   await auditQuietly(ctx, {
     action: 'user.invited', userId: user.id, userEmail: email,
     detail: mailSent ? 'Invitation sent' : 'Account created; the invitation email could not be sent'
@@ -165,7 +170,7 @@ async function approve(ctx) {
   const user = await transition(ctx, ctx.params.id, 'pending', (u) => ({ ...u, status: 'active', approvedAt: nowIso }));
   // The name was typed by the requester, so it is not put in the email.
   countEvent(ctx, 'ap');
-  const mailSent = await sendQuietly(ctx, 'approved', user.email, {});
+  const mailSent = await sendQuietly(ctx, 'approved', user.email, {}, mailLang(ctx, user.lang));
   await auditQuietly(ctx, {
     action: 'user.approved', userId: user.id, userEmail: user.email,
     detail: 'Fresh authenticator code used' + (mailSent ? '' : '; the approval email could not be sent')
@@ -251,8 +256,8 @@ async function changeEmail(ctx) {
   // Codes already sent to the old address must not work any more.
   await ctx.secureStore.delete(otpPath(user.id));
   await refreshDirectory(ctx, saved.user);
-  await sendQuietly(ctx, 'email_changed', oldEmail, {});
-  await sendQuietly(ctx, 'email_changed', newEmail, {});
+  await sendQuietly(ctx, 'email_changed', oldEmail, {}, mailLang(ctx, saved.user.lang));
+  await sendQuietly(ctx, 'email_changed', newEmail, {}, mailLang(ctx, saved.user.lang));
   await auditQuietly(ctx, {
     action: 'user.email_changed', userId: user.id, userEmail: newEmail,
     detail: 'Previous address ' + oldEmail + '; signed out everywhere'
@@ -272,7 +277,7 @@ export function registerRoutes(router) {
   const FRESH = { auth: 'adminFresh' };
   router.add('GET', '/admin/users', listUsers, ADMIN);
   router.add('GET', '/admin/usage', usage, ADMIN);
-  router.add('POST', '/admin/users/invite', invite, { ...FRESH, fields: ['email', 'name'] });
+  router.add('POST', '/admin/users/invite', invite, { ...FRESH, fields: ['email', 'name', 'lang'] });
   router.add('POST', '/admin/users/:id/approve', approve, { ...FRESH, fields: [] });
   router.add('POST', '/admin/users/:id/reject', reject, { ...ADMIN, fields: [] });
   router.add('POST', '/admin/users/:id/block', block, { ...FRESH, fields: [] });

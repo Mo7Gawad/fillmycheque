@@ -3,6 +3,10 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { bestMatch, isLang } from '../../public/js/shared/langs.js';
+
+// Set by the pages (not HttpOnly) when a language is picked; read for emails.
+const LANG_COOKIE = 'fmc_lang';
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 const VALUE_RE = /^[A-Za-z0-9_-]*$/;
 
@@ -76,4 +80,40 @@ export function setCookie(res, config, name, value, maxAge) {
  */
 export function clearCookie(res, config, name) {
   appendSetCookie(res, serializeCookie(name, '', { maxAge: 0, secure: config.cookieSecure }));
+}
+
+/**
+ * The language picked on the pages (the `fmc_lang` cookie), or null.
+ * @param {import('node:http').IncomingMessage|undefined} req
+ * @returns {string|null}
+ */
+export function pickedLang(req) {
+  const value = req && req.headers ? parseCookies(req.headers.cookie)[LANG_COOKIE] : undefined;
+  return isLang(value) ? value : null;
+}
+
+/**
+ * The language a request asks for: the `fmc_lang` cookie the pages set when
+ * a language is picked, else the best match of Accept-Language, else null.
+ * Only codes from the fixed list are ever returned.
+ * @param {import('node:http').IncomingMessage|undefined} req
+ * @returns {string|null}
+ */
+export function requestLang(req) {
+  const headers = req && req.headers ? req.headers : {};
+  const picked = pickedLang(req);
+  if (picked) return picked;
+  const accept = typeof headers['accept-language'] === 'string' ? headers['accept-language'].slice(0, 512) : '';
+  if (!accept) return null;
+  const tags = accept.split(',')
+    .map((part, i) => {
+      const [tag, ...params] = part.trim().split(';');
+      const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+      const weight = q ? Number(q.slice(2)) : 1;
+      return { tag: tag.trim(), weight: Number.isFinite(weight) ? weight : 0, i };
+    })
+    .filter((x) => x.tag && x.tag !== '*' && x.weight > 0)
+    .sort((a, b) => b.weight - a.weight || a.i - b.i)
+    .map((x) => x.tag);
+  return tags.length ? bestMatch(tags) : null;
 }

@@ -162,6 +162,10 @@ with `MAIL_RELAY_SECRET` and builds every email itself.
 2. Rename the project (click "Untitled project") to `fillmycheque relay`.
 3. Delete the sample code in `Code.gs`, then paste the whole content of
    `source/apps-script/Code.gs` from the repository. Click **Save**.
+   For emails in Arabic, add a second script file: click **+** next to
+   **Files → Script**, name it `MailText` (the editor adds `.gs`), paste
+   the whole content of `source/apps-script/MailText.gs` and click
+   **Save**. Without it every email is sent in English.
 4. Show the manifest: click **Project Settings** (gear icon on the left) and
    tick **Show "appsscript.json" manifest file in editor**. Go back to the
    **Editor**, open `appsscript.json`, replace its content with
@@ -195,7 +199,14 @@ with `MAIL_RELAY_SECRET` and builds every email itself.
    `{"ok":false}`. That means the relay is reachable and refuses unsigned
    requests, as intended.
 
-**Updating the script later.** After pasting a new `Code.gs`, choose **Deploy
+**Updating the text of the emails.** `MailText.gs` is generated from the
+dictionaries in `source/public/js/i18n/`. After the translations change, run
+`node scripts/build-mail-text.js` in `source/` (`--check` only reports
+whether the file is up to date; the tests fail when it is not), paste the
+new `MailText.gs` into the Apps Script project and publish a new version as
+below. The relay keeps sending English for anything not yet translated.
+
+**Updating the script later.** After pasting a new `Code.gs` (or `MailText.gs`), choose **Deploy
 → Manage deployments**, select the existing deployment, click the pencil
 (**Edit**), set **Version** to **New version**, and click **Deploy**. The URL
 stays the same, so nothing changes in Vercel. Do not use "New deployment"

@@ -5,6 +5,8 @@
 
 import { api, setApiHooks } from '../lib/api.js';
 import { h } from '../lib/dom.js';
+import { formatMinutes } from '../lib/format.js';
+import { bindAttr, bindText, onLangChange, t } from '../lib/i18n.js';
 import { LIMITS } from '../shared/limits.js';
 import { WORKSPACE_PAGE, paths } from './endpoints.js';
 
@@ -18,11 +20,8 @@ const WARN_BEFORE = 5 * 60 * 1000;
  */
 export function leftText(ms) {
   const minutes = Math.floor(Math.max(0, ms) / 60000);
-  if (minutes < 1) return 'under a minute';
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (!hours) return rest + ' min';
-  return hours + ' h ' + String(rest).padStart(2, '0') + ' min';
+  if (minutes < 1) return t('app.ws.underMinute');
+  return formatMinutes(minutes);
 }
 
 /**
@@ -53,17 +52,17 @@ export function sessionStatus(s, localNow) {
   const endsIn = s.endsAt ? s.endsAt - (localNow + s.offset) : Infinity;
   const idleLeft = LIMITS.adminIdleTtl - (localNow - s.lastActivity);
   if (endsIn <= 0 || idleLeft <= 0) return { over: true, line: '', warn: '', offerStay: false };
-  const line = Number.isFinite(endsIn) ? 'Session ends in ' + leftText(endsIn) : '';
+  const line = Number.isFinite(endsIn) ? t('app.ws.endsIn', { time: leftText(endsIn) }) : '';
   if (endsIn <= WARN_BEFORE) {
     return {
       over: false, line, offerStay: false,
-      warn: 'Your admin session ends in ' + leftText(endsIn) + ' (4-hour limit). Print or save what you need now; you will need to sign in again.'
+      warn: t('app.ws.endWarn', { time: leftText(endsIn) })
     };
   }
   if (idleLeft <= WARN_BEFORE) {
     return {
       over: false, line, offerStay: true,
-      warn: "You'll be signed out in " + leftText(idleLeft) + ' because nothing has happened for a while.'
+      warn: t('app.ws.idleWarn', { time: leftText(idleLeft) })
     };
   }
   return { over: false, line, warn: '', offerStay: false };
@@ -80,7 +79,8 @@ export function sessionStatus(s, localNow) {
  */
 export function startWorkspace({ me, onExpired }) {
   document.body.classList.add('is-workspace');
-  document.title = 'My cheques · Admin · fillmycheque';
+  const title = document.querySelector('title');
+  if (title) bindText(title, 'title.workspace');
   for (const id of ['menu-profile', 'menu-activity']) {
     const el = document.getElementById(id);
     if (el) el.remove();
@@ -88,25 +88,26 @@ export function startWorkspace({ me, onExpired }) {
   const wordmark = document.querySelector('.wordmark');
   if (wordmark) {
     wordmark.setAttribute('href', WORKSPACE_PAGE);
-    wordmark.setAttribute('aria-label', 'fillmycheque admin workspace, print a cheque');
+    bindAttr(wordmark, 'aria-label', 'app.ws.wordmark');
   }
   const menuList = document.getElementById('menu-list');
   const logoutBtn = document.getElementById('menu-logout');
   if (menuList && logoutBtn) {
-    menuList.insertBefore(h('a', { class: 'menu__item', href: '/admin' }, 'Back to admin console'), logoutBtn);
+    menuList.insertBefore(h('a', { class: 'menu__item', href: '/admin', i18n: 'app.ws.back' }), logoutBtn);
   }
 
+  // The banner says "My cheques (admin workspace)", as the console's menu does.
   const lineEl = h('span', { class: 'workspace-banner__session', 'aria-live': 'off' });
   const warnText = h('span', { class: 'workspace-banner__warn-text' });
-  const stayBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'button' }, 'Stay signed in');
+  const stayBtn = h('button', { class: 'btn btn-sm btn-primary', type: 'button', i18n: 'app.ws.stay' });
   const warnEl = h('div', { class: 'workspace-banner__warn', hidden: true }, warnText, ' ', stayBtn);
   const alertEl = h('div', { class: 'sr-only', role: 'alert' });
-  const banner = h('div', { class: 'workspace-banner', role: 'region', 'aria-label': 'Admin workspace' },
+  const banner = h('div', { class: 'workspace-banner', role: 'region', i18nAttr: { 'aria-label': 'app.ws.region' } },
     h('div', { class: 'workspace-banner__row' },
       h('p', { class: 'workspace-banner__text' },
-        h('strong', null, 'My cheques (admin workspace)'), ' · your own templates, not a user’s account.'),
+        h('strong', { i18n: 'app.ws.title' }), ' · ', h('span', { i18n: 'app.ws.note' })),
       lineEl,
-      h('a', { class: 'btn btn-sm', href: '/admin' }, 'Back to admin console')),
+      h('a', { class: 'btn btn-sm', href: '/admin', i18n: 'app.ws.back' })),
     warnEl, alertEl);
   const main = document.getElementById('main');
   main.insertBefore(banner, main.firstChild);
@@ -132,9 +133,7 @@ export function startWorkspace({ me, onExpired }) {
       // Announced once when the warning appears or changes kind. Focus is
       // left where it is, so typing on the cheque is never interrupted.
       warnKind = kind;
-      alertEl.textContent = kind === 'idle'
-        ? 'You will be signed out soon because nothing has happened for a while.'
-        : kind === 'end' ? 'Your admin session ends soon (4-hour limit).' : '';
+      alertEl.textContent = kind === 'idle' ? t('app.ws.idleSoon') : kind === 'end' ? t('app.ws.endSoon') : '';
     }
     if (warnText.textContent !== st.warn) warnText.textContent = st.warn;
     stayBtn.hidden = !st.offerStay;
@@ -160,6 +159,7 @@ export function startWorkspace({ me, onExpired }) {
 
   const timer = setInterval(paint, 15000);
   paint();
+  onLangChange(paint);
   return {
     stop() {
       ended = true;

@@ -3,6 +3,9 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { bindAttr, bindText } from './i18n.js';
+import { toWesternDigits } from '../shared/langs.js';
+
 const LENGTH = 6;
 let instances = 0;
 
@@ -15,7 +18,7 @@ let instances = 0;
  * @returns {string} digits, or '' when the text holds no usable code
  */
 export function parseOtpPaste(text, length = LENGTH) {
-  const raw = String(text || '');
+  const raw = toWesternDigits(String(text || ''));
   const compact = raw.replace(/[\s -]+/g, '');
   if (/^\d+$/.test(compact)) return compact.slice(0, length);
   const half = Math.floor(length / 2);
@@ -30,12 +33,14 @@ export function parseOtpPaste(text, length = LENGTH) {
  * Home and End move between boxes, and pasting or autofilling a whole code
  * fills every box. `onComplete` runs once each time all six boxes hold a new
  * code.
+ * `label` is the dictionary key of the label (default "6-digit code").
+ * The boxes stay left to right in every language.
  * @param {{ label?: string, onComplete?: (code: string) => void, onChange?: (value: string) => void, describedBy?: string }} [options]
  * @returns {{ element: HTMLElement, value: () => string, setValue: (code: string) => void, reset: () => void, focus: () => void,
  *   setError: (on: boolean) => void, setDisabled: (on: boolean) => void }}
  */
 export function createOtpInput(options = {}) {
-  const label = options.label || '6-digit code';
+  const label = options.label || 'auth.code.label';
   const id = 'otp' + ++instances;
   let lastCompleted = '';
   let wasFull = false;
@@ -47,11 +52,13 @@ export function createOtpInput(options = {}) {
   labelEl.className = 'label';
   labelEl.id = id + '-label';
   labelEl.htmlFor = id + '-1';
-  labelEl.textContent = label;
+  bindText(labelEl, label);
 
   const group = document.createElement('div');
   group.className = 'otp';
   group.setAttribute('role', 'group');
+  // The digits of a code are read left to right, also in Arabic.
+  group.setAttribute('dir', 'ltr');
   group.setAttribute('aria-labelledby', id + '-label');
   if (options.describedBy) group.setAttribute('aria-describedby', options.describedBy);
 
@@ -64,7 +71,8 @@ export function createOtpInput(options = {}) {
     box.inputMode = 'numeric';
     box.setAttribute('pattern', '[0-9]*');
     box.setAttribute('autocomplete', i === 0 ? 'one-time-code' : 'off');
-    box.setAttribute('aria-label', i === 0 ? label + ', digit 1 of 6' : 'Digit ' + (i + 1) + ' of 6');
+    if (i === 0) bindAttr(box, 'aria-label', 'auth.code.firstDigit', { label: { key: label }, total: LENGTH });
+    else bindAttr(box, 'aria-label', 'auth.code.digit', { n: i + 1, total: LENGTH });
     box.spellcheck = false;
     box.dataset.index = String(i);
     boxes.push(box);
@@ -110,8 +118,10 @@ export function createOtpInput(options = {}) {
   function onInput(event) {
     const box = event.target;
     const i = Number(box.dataset.index);
-    const digits = box.value.replace(/\D/g, '');
-    const typed = typeof event.data === 'string' ? event.data : '';
+    // Arabic keypads type ٠-٩: they count as the same digits.
+    const western = toWesternDigits(box.value);
+    const digits = western.replace(/\D/g, '');
+    const typed = typeof event.data === 'string' ? toWesternDigits(event.data) : '';
     if (!digits) {
       box.value = '';
       changed();
@@ -127,7 +137,7 @@ export function createOtpInput(options = {}) {
       // One digit typed into a box that already held one (the selection was
       // lost): the new digit replaces the old one instead of spilling into
       // the next box.
-      const fresh = /^\d$/.test(typed) ? typed : box.value[(box.selectionStart || 1) - 1];
+      const fresh = /^\d$/.test(typed) ? typed : western[(box.selectionStart || 1) - 1];
       setDigit(i, /^\d$/.test(fresh || '') ? fresh : digits[digits.length - 1]);
       return;
     }
@@ -193,7 +203,8 @@ export function createOtpInput(options = {}) {
         // Shortcuts (Ctrl/Cmd+V ...) and IME composition keep their default.
         if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
           event.preventDefault();
-          if (/^\d$/.test(event.key)) setDigit(i, event.key);
+          const key = toWesternDigits(event.key);
+          if (/^\d$/.test(key)) setDigit(i, key);
         }
         break;
     }

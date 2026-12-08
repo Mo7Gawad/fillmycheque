@@ -6,9 +6,12 @@
 import { api } from '../lib/api.js';
 import { holdButton } from '../lib/countdown.js';
 import { qs } from '../lib/dom.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { clearFieldError, markFieldError, showError } from '../lib/status.js';
 import { charCount, looksLikeEmail, looksLikeName } from '../lib/validate.js';
 import { LIMITS } from '../shared/limits.js';
+
+await initPageLanguage();
 
 const form = qs('#request-form');
 const statusEl = qs('#request-status');

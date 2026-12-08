@@ -9,11 +9,14 @@ import { createRecoveryCodes } from '../admin/recovery-codes.js';
 import { api } from '../lib/api.js';
 import { holdButton, isHeld } from '../lib/countdown.js';
 import { h, qs, showOnly } from '../lib/dom.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { createOtpInput } from '../lib/otp-input.js';
 import { createPasswordField } from '../lib/password-field.js';
 import { drawQr, qrMatrix } from '../lib/qr.js';
 import { clearFieldError, clearStatus, markFieldError } from '../lib/status.js';
 import { looksLikeEmail } from '../lib/validate.js';
+
+await initPageLanguage();
 
 const ADMIN_URL = '/admin';
 const BLOCKING = new Set(['paused', 'locked', 'rate_limited']);
@@ -39,10 +42,10 @@ const startForm = qs('#start-form');
 const startStatus = qs('#start-status');
 const startButton = qs('#start-submit');
 const emailInput = qs('#setup-email');
-const token = createPasswordField({ id: 'setup-token', label: 'Setup token', autocomplete: 'off' });
+const token = createPasswordField({ id: 'setup-token', label: 'adminSetup.token', autocomplete: 'off' });
 qs('#token-slot').appendChild(token.element);
 const password = createPasswordField({
-  id: 'setup-password', label: 'New admin password', autocomplete: 'new-password', withRules: true,
+  id: 'setup-password', label: 'adminSetup.newPassword', autocomplete: 'new-password', withRules: true,
   emailGetter: () => emailInput.value.trim()
 });
 qs('#password-slot').appendChild(password.element);
@@ -130,7 +133,7 @@ function setManual(open) {
 }
 manualToggle.addEventListener('click', () => setManual(manual.hidden));
 
-const otp = createOtpInput({ label: '6-digit code', describedBy: 'confirm-lead', onComplete: () => confirmForm.requestSubmit() });
+const otp = createOtpInput({ describedBy: 'confirm-lead', onComplete: () => confirmForm.requestSubmit() });
 qs('#confirm-otp-slot').appendChild(otp.element);
 
 qs('#scan-next').addEventListener('click', () => {

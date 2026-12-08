@@ -77,6 +77,10 @@ Principles that drive every decision below:
   print CSS.
 * **Small and boring.** Plain HTML, CSS and vanilla ES modules. No framework,
   no build step, no CDN, no external fonts or scripts.
+* **Four interface languages.** English (the source text), Modern Standard
+  Arabic (`ar`), Emirati Arabic (`ar-AE`) and Egyptian Arabic (`ar-EG`), with
+  a right-to-left layout for Arabic (section 12.5). The printed cheque is the
+  same in every language.
 
 Roles:
 
@@ -137,7 +141,8 @@ source/
     auth/                 sessions.js, user-guard.js, admin-guard.js,
                           lockout.js, otp-limits.js, device.js, flows.js,
                           timing.js, user-account.js, admin-factors.js
-    mail/                 relay-client.js, console-relay.js, templates.js
+    mail/                 relay-client.js, console-relay.js, templates.js,
+                          lang.js (which language an email goes out in)
     routes/               auth.js, me.js, templates.js, admin-auth.js,
                           admin-profile.js, admin-users.js, admin-support.js,
                           admin-audit.js, admin-workspace.js, admin-analytics.js,
@@ -156,8 +161,14 @@ source/
     robots.txt            Disallow: /
     css/                  base.css, auth.css, app.css, print.css, admin.css
     js/lib/               api.js, dom.js, otp-input.js, password-field.js,
-                          status.js, format.js, dialog.js, router-hash.js
-    js/shared/            password-policy.js, common-passwords.js, limits.js
+                          status.js, format.js, dialog.js, router-hash.js,
+                          i18n.js (dictionary lookup and page binding),
+                          lang-switch.js (language switcher), detail-text.js
+                          (stored English details shown in the page language),
+                          number-field.js (number fields with Western digits)
+    js/i18n/              en.js (source text), ar.js, ar-AE.js, ar-EG.js
+    js/shared/            password-policy.js, common-passwords.js, limits.js,
+                          langs.js (language list, browser match, plural rules)
                           (imported by both browser and server)
     js/pages/             signin.js, request.js, setup.js, reset.js,
                           admin-setup.js
@@ -171,12 +182,14 @@ source/
     vendor/               qrcode.js (MIT, licence header kept; upstream SHA-256 recorded in the header and checked by a test)
     assets/               cheque-enbd.jpg (sanitised standard cheque image), icons
   apps-script/
-    Code.gs               mail relay (paste into Google Apps Script)
+    Code.gs               mail relay (paste into Google Apps Script); English email text
+    MailText.gs           email text in Arabic (generated from js/i18n/, paste next to Code.gs)
     appsscript.json
   scripts/
     dev-server.js         local server (no Vercel CLI)
     dev-seed.js           creates or approves local test accounts (file store only)
     check.js              syntax check of every JavaScript file (npm run check)
+    build-mail-text.js    writes apps-script/MailText.gs from the dictionaries (--check compares)
   test/                   node:test suites + helpers/
   docs/                   SPEC.md, PLAN.md, DEPLOYMENT.md, SECURITY.md
 ```
@@ -493,9 +506,17 @@ on read and dropped on write.
   "lock": { "fails": 0, "windowStart": null, "pausedUntil": null,
             "dayFails": 0, "dayStart": null, "lockedUntil": null, "warnedAt": null },
   "lastSigninAt": null,
-  "activitySeenAt": null
+  "activitySeenAt": null,
+  "lang": "en | ar | ar-AE | ar-EG | null"
 }
 ```
+
+`lang` is the language of the person's emails (12.5); null means English.
+It is set when the admin invites (the language the admin picks) and inside
+the first sign-in write from the `fmc_lang` cookie, and changed with
+`PATCH /api/me` only when it differs. A request for access stores no
+language: anybody can request access for any address, so the approval and
+set-up emails of a request go out in English.
 
 `sessions`: newest first, at most 10; adding an 11th drops the oldest (that
 device is signed out). The profile shows the newest 5 as "Recent sign-ins".
@@ -637,8 +658,13 @@ Action codes (`<act>` in the file name in brackets):
   "lock": { "fails": 0, "windowStart": null, "pausedUntil": null,
             "dayFails": 0, "dayStart": null, "lockedUntil": null },
   "createdAt": "...",
-  "workspaceId": "<22-char id> | null" }
+  "workspaceId": "<22-char id> | null",
+  "lang": "en | ar | ar-AE | ar-EG | null" }
 ```
+
+`lang` is the console language, used for the admin's own emails (the daily
+summary); it is kept in the sign-in write and changed with
+`PATCH /api/admin/me` only when it differs.
 
 `workspaceId` is the owner id of the admin's own templates and photos
 (`templates/<workspaceId>/`, `photos/<workspaceId>/`, 9.8). It is created
@@ -671,6 +697,11 @@ prefix and `Secure` are dropped (names become `fmc_s`, etc.).
 | `__Host-fmc_f` user flow (between steps) | `{ flow, flowId, k, uid, em, exp, t, ca, s, ia, p }` (+ `ph` on `signin`, `setup_ok` and `reset_ok`) where `flow` is `signin`, `setup`, `setup_ok`, `reset`, `reset_ok`, `pwchange` | 10 minutes |
 | `__Host-fmc_a` admin session | `{ k:"a", sid, ver, iat, exp, la, sf, sup }` | 4 h absolute, 30 min idle |
 | `__Host-fmc_a1` admin step (password passed, setup, forgot) | `{ stage, exp }` where `stage` is `pw_ok`, `setup`, `reset_ok`, `replace` | 5 minutes (`reset_ok`: 10 minutes; `setup` and `replace`: 15 minutes) |
+
+One more cookie is not sealed and not HttpOnly: `fmc_lang` (the language
+code picked on the pages, `SameSite=Strict; Path=/`, `Secure` on HTTPS, one
+year). The pages set it; the server only reads it for the language of the
+signed-in person's emails and accepts only the four codes of 12.5.
 
 Admin session fields: `la` = last activity (ms); the cookie is re-issued on
 every authenticated admin request with a new `la` (sliding idle timeout), but
@@ -961,8 +992,8 @@ never reveal code limits or mail failures; the page offers "send a new code".
 
 | Method | Path | Auth | Body | Success |
 | --- | --- | --- | --- | --- |
-| GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, saveAllowance: { used, limit, retryAfter } | null }` (`id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
-| PATCH | `/api/me` | user | `{ name }` | `{ ok, name }` |
+| GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, lang, saveAllowance: { used, limit, retryAfter } | null }` (`lang`: stored language or null; `id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
+| PATCH | `/api/me` | user | `{ name }`, `{ lang }` or both | `{ ok, name }` (+ `lang` when sent); `lang` must be `en`, `ar`, `ar-AE` or `ar-EG` (`400 invalid_input`, field `lang`); nothing is written when both are unchanged |
 | PUT | `/api/me/permissions` | user | `{ editPositions: bool, photo: bool }` | `{ ok, perms }` |
 | POST | `/api/me/password/start` | user | `{ currentPassword, newPassword }` | `{ ok, masked, expiresIn, resendIn }` + flow `pwchange` |
 | POST | `/api/me/password/confirm` | user + flow `pwchange` | `{ code }` | `{ ok }`; bumps version, re-issues this device's session, sends `password_changed` |
@@ -1012,8 +1043,8 @@ give 404 (the user id always comes from the session).
 | POST | `/api/admin/logout-all` | admin | `{}` | `{ ok }` |
 | POST | `/api/admin/forgot` | none | `{ email, code, recoveryCode }` | `{ ok }` + a1 `reset_ok`; both factors required; consumes the recovery code |
 | POST | `/api/admin/forgot/complete` | a1 `reset_ok` | `{ password }` | `{ ok }` + admin session; bumps version |
-| GET | `/api/admin/me` | admin | - | `{ email, name, totpSince, recoveryLeft, sessions, sessionEndsAt, idleEndsAt, passwordChangedAt, lastCodeAt, support }` (`lastCodeAt`: time of the last accepted authenticator code; `support`: `{ uid }` while support mode is active, else null) |
-| PATCH | `/api/admin/me` | admin | `{ name }` | `{ ok }` |
+| GET | `/api/admin/me` | admin | - | `{ email, name, lang, totpSince, recoveryLeft, sessions, sessionEndsAt, idleEndsAt, passwordChangedAt, lastCodeAt, support }` (`lastCodeAt`: time of the last accepted authenticator code; `support`: `{ uid }` while support mode is active, else null) |
+| PATCH | `/api/admin/me` | admin | `{ name }`, `{ lang }` or both | `{ ok, name }` (+ `lang` when sent); same rules as `PATCH /api/me` |
 | POST | `/api/admin/password` | admin | `{ currentPassword, newPassword, code }` | `{ ok }`; bumps version, re-issues this session |
 | POST | `/api/admin/recovery-codes` | admin | `{ code }` | `{ recoveryCodes: [10] }` |
 | POST | `/api/admin/totp/replace/start` | admin | `{ code }` or `{ recoveryCode }` | `{ otpauthUri, secret }` (stored in `totpPending`) |
@@ -1029,7 +1060,7 @@ failure, to protect the write budget.
 | --- | --- | --- | --- | --- |
 | GET | `/api/admin/users` | admin | query `status=pending|active|blocked` | `{ items, counts }` from the directory |
 | GET | `/api/admin/usage` | admin | - | `{ emailsToday, emailLimit, emailsRemaining, blobWritesApprox, blobReadsApprox, blobWriteLimit: 2000, pending }` |
-| POST | `/api/admin/users/invite` | admin [fresh] | `{ email, name }` | `{ ok }`; active user without password, `invited` email with the setup link |
+| POST | `/api/admin/users/invite` | admin [fresh] | `{ email, name, lang? }` | `{ ok }`; active user without password, `invited` email with the setup link in `lang` (stored with the account; default English) |
 | POST | `/api/admin/users/:id/approve` | admin [fresh] | `{}` | `{ ok }`; `approved` email (without the requester-typed name) |
 | POST | `/api/admin/users/:id/reject` | admin | `{}` | `{ ok }`; deletes the pending user and its email index; no email |
 | POST | `/api/admin/users/:id/block` | admin [fresh] | `{}` | `{ ok }`; active or pending users; bumps version; ends any support session for the user. A request blocked before approval is still request data: it is purged 30 days after it was made and does not count towards `MAX_USERS` |
@@ -1208,8 +1239,20 @@ Payload:
 ```json
 { "v": 1, "ts": 1765100000000, "nonce": "<22 chars>", "action": "send | quota",
   "template": "signin_code", "to": "user@example.com",
-  "data": { "code": "481902", "name": "Layla" } }
+  "data": { "code": "481902", "name": "Layla" }, "lang": "ar-AE" }
 ```
+
+`lang` is optional and sent only when the email is not in English, so an
+English request is exactly as before languages existed. The server picks it
+with `mailLang` (`server/mail/lang.js`): an email the signed-in person asked
+for from a page (password change code and confirmation, account deleted)
+follows that page's language; every other email, including those anybody
+can trigger by typing an address (sign-in, set-up and reset codes, lockout
+notice) and those the admin triggers, uses only the language stored with
+the recipient's account (6.3.1, 6.3.10), else English. A stranger therefore
+cannot choose the language of someone else's email. If the relay answers
+`bad_request` to a request with `lang` (a relay without language support),
+the client sends it once more in English.
 
 The client (`server/mail/relay-client.js`) follows the Apps Script redirect,
 times out after 8 seconds, and returns `{ ok, remaining }` or throws
@@ -1235,7 +1278,8 @@ times out after 8 seconds, and returns `{ ok, remaining }` or throws
    U+1D173-1D17A, tag characters U+E0000-E007F, U+E0100-E01EF), lone
    surrogates and runs of four or more combining marks; the script uses the
    same checks. Unknown keys are rejected. All values are HTML-escaped by
-   the script.
+   the script. `lang`, when present, must be `en`, `ar`, `ar-AE` or `ar-EG`
+   (otherwise `bad_request`); it is not allowed with `action: "quota"`.
 6. Quota: `MailApp.getRemainingDailyQuota()`; for non-priority templates,
    refuse with `{ ok: false, error: "quota" }` when 10 or fewer remain.
    Priority templates: `account_locked`, `password_changed`, `admin_digest`,
@@ -1265,6 +1309,16 @@ times out after 8 seconds, and returns `{ ok, remaining }` or throws
 
 Every email ends with: "fillmycheque · Copyright (c) 2026 Mohamed Abdelgawwad".
 
+The text comes from the `mail.*` keys of the dictionaries (12.5). `Code.gs`
+holds the English text (`MAIL_EN`, checked against `en.js` by a test);
+`MailText.gs` (`MAIL_TEXT`, generated by `node scripts/build-mail-text.js`)
+holds Arabic. A text missing in a language falls back to English, so the
+security meaning never changes; values are filled into `{name}` placeholders
+as plain text, then HTML-escaped. Arabic emails get `dir="rtl"` and
+`lang` on the HTML wrapper with the code on its own left-to-right line; the
+English HTML and text are byte for byte what they were. Without
+`MailText.gs` every email is in English.
+
 ### 10.4 Script Properties
 
 `RELAY_SECRET` (same value as `MAIL_RELAY_SECRET`), `APP_URL` (same as
@@ -1280,7 +1334,7 @@ Steps (each step catches its own errors so one failure does not stop the
 others):
 
 1. **Digest**: if there are pending requests, send `admin_digest` to
-   `ADMIN_EMAIL` with the pending count and the number new since
+   `ADMIN_EMAIL` (in the admin's stored language) with the pending count and the number new since
    `lastDigestAt`; audit `system.digest`. At most one digest per UTC day
    (a run started again the same day skips it). The day is claimed first
    with a conditional write of `lastDigestAt` in `meta/cron.enc`, so two
@@ -1338,8 +1392,11 @@ radius, ink `#1b1f24`, muted `#5d6672`, accent `#0b5cad`, success
 screen; red only for destructive actions and the support-mode banner.
 Status always has an icon and words (✓ ⚠ ✕ ℹ ○). 3 px focus ring. Text
 contrast at least 4.5:1. Phones: one column, 48 px controls, 44 px minimum tap
-targets. Messages use `role="status"` or `role="alert"`. No dark mode and no
-right-to-left layout in this version.
+targets. Messages use `role="status"` or `role="alert"`. No dark mode.
+Arabic pages are laid out right to left with logical CSS properties
+(`margin-inline-start`, `inset-inline-end`, `text-align: start`) and use the
+system's Arabic fonts (Segoe UI, Tahoma, Noto Sans Arabic, Geeza Pro); no
+web font is loaded (12.5).
 
 ### 12.2 Pages
 
@@ -1477,6 +1534,8 @@ under 600 px; charts scroll sideways on phones).
 | `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions and nudge |
 | `fmc.<tag>.prints.v1` | localStorage | completed print dialogs not yet reported: `{ "yyyy-mm-dd": { r, t } }`, at most 7 days (9.9) |
 | `fillmycheque/photos` | IndexedDB | photos picked on this device, per template, with `owner = <tag>` |
+| `fmc.lang.v1` | localStorage | the language picked with the switcher (12.5) |
+| `fmc_lang` | cookie (not HttpOnly) | the same code, so the server can send the person's own emails in it (7.1) |
 
 `<tag>` is a 16-hex-character FNV-1a tag of the account id from `GET /api/me`
 (`device-data.js` `userTag`; on the admin workspace the `workspaceId` from
@@ -1508,6 +1567,71 @@ cleared, as on Log out. A session expiry clears nothing. Account copies
 of photos are never stored on the device (12.3), so there is nothing of them
 to clear.
 
+### 12.5 Languages and right-to-left layout
+
+Languages: `en` (English, the source text), `ar` (Modern Standard Arabic,
+formal), `ar-AE` (Emirati Arabic, polite and professional), `ar-EG`
+(Egyptian Arabic, polite and professional). The list, the browser match and
+the plural rules are in `public/js/shared/langs.js`.
+
+* **Dictionaries**: `public/js/i18n/en.js`, `ar.js`, `ar-AE.js`, `ar-EG.js`,
+  each `export default Object.freeze({ ... })` with flat dotted keys grouped
+  by area (`common.*`, `auth.*`, `app.*`, `admin.*`, `mail.*`, ...).
+  Placeholders are written `{name}`. Counted texts have plural forms
+  `key#one` / `key#other` in English and all six (`#zero`, `#one`, `#two`,
+  `#few`, `#many`, `#other`) in Arabic; the count is the `count` parameter.
+  The Arabic files have every English key; values not yet translated are
+  English and are shown as they are.
+* **Runtime** (`public/js/lib/i18n.js`): `t(key, params)` gives plain text,
+  `tParts` status parts and `tNodes` a fragment where values sit in `<bdi>`.
+  Values are always inserted with `textContent` or as text nodes, never
+  parsed as HTML, and placeholders are filled in one pass. A key missing in
+  a language falls back to English; an unknown key gives an empty text,
+  never the key. Markup is bound with `data-i18n`, `data-i18n-args`,
+  `data-i18n-attr` (`aria-label:key;title:key`) and `data-slot` children;
+  modules redraw what they built through `onLangChange`.
+* **Choice**: the saved choice (`fmc.lang.v1`), else the best match of the
+  browser's languages, else English. Every page has a switcher (a labelled
+  select, each option named in its own language). Picking a language
+  changes the page without a reload and saves it in localStorage and the
+  `fmc_lang` cookie; a choice made with the arrow keys on the closed select
+  applies on Enter or when focus leaves, so browsing does not switch the
+  page at every press. Live regions stay quiet for 400 ms while the page is
+  translated again. A signed-in user or admin page also sends it once with
+  `PATCH /api/me` / `PATCH /api/admin/me`, which write only when it
+  differs; the language is otherwise stored inside writes that happen
+  anyway (sign-in, invitation), so languages cost no extra
+  Blob writes in normal use.
+* **Direction**: `<html lang dir>` is set before the page shows (the page
+  stays hidden until then, or 1.2 s at most). Emails, codes, passwords,
+  amounts, dates and positions stay left to right (`dir="ltr"` on their
+  inputs); names typed by people use `dir="auto"`. Arrows that point the
+  way of reading flip (`.icon-dir`). Digits are Western (0-9) everywhere:
+  numbers are formatted with `en-US` rules, and the amount field, the
+  six-box code, recovery codes and the position fields convert
+  Arabic-Indic digits typed on an Arabic keyboard. Position, size and shift
+  fields are text fields with a decimal keypad (`lib/number-field.js`;
+  ArrowUp/ArrowDown step), because a browser number input shows the
+  browser's own digits. The cheque date uses the browser's date picker,
+  which shows the date in the browser's own format and digits; the value
+  and the printed date are the same in every language. Short durations
+  ("3 min", "2 h") are counted plurals, so Arabic numbers agree with the
+  noun, and no unit is abbreviated to one letter (in the UAE "د" reads as
+  dirham).
+* **Not translated**: the printed cheque (amount in words, sample text and
+  layout are the same in every language, 13), the brand and copyright line,
+  Microsoft Authenticator, the word `DELETE` typed to delete an account.
+  Details the server stored in English (audit and activity) are shown in
+  the page language by `public/js/lib/detail-text.js`; unknown details are
+  shown as stored.
+* **Emails**: see 10.1 and 10.3.
+
+Translators edit only the values in `ar.js`, `ar-AE.js` and `ar-EG.js`
+(the rules are at the top of each file), then run
+`node scripts/build-mail-text.js` and paste `MailText.gs` into the Apps
+Script project. The tests check that all four files have the same keys,
+placeholders and plural forms.
+
 ---
 
 ## 13. Printing and calibration (parity with V1)
@@ -1526,6 +1650,10 @@ to clear.
   "Please fill in … first (or untick it).", "Click ✓ in the amount-in-words
   box to apply your edit first…").
 * Printing locks the positions table (as V1).
+* The interface language never changes the print: the preview, sheet and
+  cheque are `direction: ltr` and keep physical positions, `print.css` has
+  no language or direction rules, and the amount in words stays English
+  (`test/i18n-print.test.js` compares the layout in every language).
 * A test page comparing a V1 print preview with the online print preview for
   the same inputs must show identical element positions (automated check in
   the main app module's tests: compute positions from both engines and
@@ -1630,7 +1758,18 @@ the terminal; it is never available on Vercel.
   test keys, fake clock and a capturing mail relay; `call(app, { method, path, headers, body, cookies })`
   returning `{ status, headers, json, cookies }`; a cookie jar. Tests must not
   need the network or real secrets.
-* `npm run check` → `node --check` over all JS files (syntax only).
+* Language tests: `i18n-dictionaries` (same keys, placeholders and plural
+  forms in all four files; every key the pages use exists; `Code.gs` and
+  `MailText.gs` match the dictionaries), `i18n-static` (no hard-coded English
+  in page code or markup, with the reasoned exceptions in
+  `test/i18n-allow.js`; `lang`/`dir` markup; logical CSS), `i18n-runtime`
+  (fallback, placeholders, plurals, language choice, email language),
+  `i18n-print` (print parity), `i18n-server` (one write per change, no
+  language stored with an access request) and `i18n-input` (Arabic-Indic
+  digits in code, recovery and number fields; counted durations; Arabic
+  quotes and arrows; email text safety; bindable attributes).
+* `npm run check` → `node --check` over all JS files and both `.gs` files
+  (syntax only).
 * Headless Chrome for page checks:
   `"C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new --user-data-dir=<temp dir> --screenshot=<file> --window-size=1280,900 http://localhost:3000/`.
 

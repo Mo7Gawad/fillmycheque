@@ -18,6 +18,7 @@ import { newId } from '../crypto/ids.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
+import { mailLang } from '../mail/lang.js';
 import { CODE_TEMPLATE_FOR } from '../mail/templates.js';
 import { countEvent } from '../repo/analytics.js';
 import * as codeQuota from '../repo/code-quota.js';
@@ -95,7 +96,10 @@ export async function sendCode(ctx, user, purpose, flowId, now, opts = {}) {
     const issued = await otp.issue(ctx, user.id, purpose, flowId, now, opts);
     if (!issued.ok) throw new HttpError(429, issued.error, { retryAfter: issued.retryAfter });
     try {
-      await ctx.mail.send(CODE_TEMPLATE_FOR[purpose], user.email, { code: issued.code });
+      // Codes anybody can ask for go in the stored language; a password
+      // change is asked for from the signed-in page.
+      await ctx.mail.send(CODE_TEMPLATE_FOR[purpose], user.email, { code: issued.code },
+        mailLang(ctx, user.lang, { self: purpose === 'pwchange' }));
     } catch (err) {
       await otp.cancel(ctx, user.id, purpose, { dropSendAt: now });
       throw err;
@@ -194,7 +198,10 @@ async function createPendingUser(ctx, email, name, note) {
   if (count.pending >= LIMITS.maxPendingRequests || count.total >= ctx.config.maxUsers) return;
   // The place is reserved in the directory first, in one conditional write
   // that checks both caps, so a burst of requests cannot pass them.
-  const user = buildUser(ctx, { email, name, note, status: 'pending', invited: false });
+  // No language yet: anybody can request access for any address, so the
+  // request must not choose the language of that address's emails. It is
+  // first stored at the first sign-in, after the person proved the address.
+  const user = buildUser(ctx, { email, name, note, status: 'pending', invited: false, lang: null });
   const reserved = await directory.reserveEntry(ctx, directory.entryFromUser(user, { templates: 0 }), {
     maxPending: LIMITS.maxPendingRequests, maxUsers: ctx.config.maxUsers
   });
@@ -395,7 +402,7 @@ async function resetComplete(ctx) {
     }
   });
   clearFlow(ctx, ctx.res);
-  await sendQuietly(ctx, 'password_changed', user.email, {});
+  await sendQuietly(ctx, 'password_changed', user.email, {}, mailLang(ctx, user.lang));
   return { ok: true };
 }
 

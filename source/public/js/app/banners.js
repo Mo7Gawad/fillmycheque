@@ -4,6 +4,7 @@
  */
 
 import { h } from '../lib/dom.js';
+import { onLangChange, t } from '../lib/i18n.js';
 import { STATUS_ICONS, allowanceNotice, describeError } from '../lib/status.js';
 
 /** Order in which banners are stacked (most important first). */
@@ -15,21 +16,31 @@ function partsToNodes(parts) {
 
 /**
  * Manages the banner area at the top of the app. Each banner has a key so
- * it can be replaced or removed on its own.
+ * it can be replaced or removed on its own. A banner given as a function
+ * is built by it, and built again after a language change.
  * @param {HTMLElement} container
- * @returns {{ set: (key: string, banner: { kind: string, parts: Array<string|Node|{strong: string}>, actions?: Node[] }) => void,
+ * @returns {{ set: (key: string, banner: object|(() => { kind: string, parts: Array<string|Node|{strong: string}>, actions?: Node[] })) => void,
  *   remove: (key: string) => void, has: (key: string) => boolean, signedOut: (href?: string) => void, paused: () => void,
  *   allowance: (info: object|null) => boolean, offline: (on: boolean, templateOpen?: boolean) => void }}
  */
 export function createBanners(container) {
   const shown = new Map();
+  // Banners worded from a function are worded again after a language change.
+  const builders = new Map();
 
   function place(key, el) {
     const next = ORDER.slice(ORDER.indexOf(key) + 1).map((k) => shown.get(k)).find(Boolean);
     container.insertBefore(el, next || null);
   }
 
-  function set(key, { kind, parts, actions }) {
+  function set(key, spec) {
+    if (typeof spec === 'function') {
+      builders.set(key, spec);
+      spec = spec();
+    } else {
+      builders.delete(key);
+    }
+    const { kind, parts, actions } = spec;
     const el = h('div', {
       class: ['status', 'status--' + kind, 'banner'],
       role: kind === 'error' ? 'alert' : 'status',
@@ -48,7 +59,12 @@ export function createBanners(container) {
     const old = shown.get(key);
     if (old) old.remove();
     shown.delete(key);
+    builders.delete(key);
   }
+
+  onLangChange(() => {
+    for (const [key, build] of builders) if (shown.has(key)) set(key, build);
+  });
 
   return {
     set,
@@ -59,16 +75,14 @@ export function createBanners(container) {
      * @param {string} [href] sign-in page
      */
     signedOut(href = '/') {
-      const { kind, parts } = describeError('signed_out');
-      set('signedOut', {
-        kind,
-        parts,
-        actions: [h('a', { class: 'btn btn-primary btn-sm', href }, 'Sign in again')]
-      });
+      set('signedOut', () => ({
+        ...describeError('signed_out'),
+        actions: [h('a', { class: 'btn btn-primary btn-sm', href }, t('app.banner.signInAgain'))]
+      }));
     },
     /** "Saving is paused until next month…" */
     paused() {
-      set('paused', describeError('service_paused'));
+      set('paused', () => describeError('service_paused'));
     },
     /**
      * Shows, updates or hides the notice about the monthly save allowance.
@@ -77,7 +91,7 @@ export function createBanners(container) {
      */
     allowance(info) {
       const notice = allowanceNotice(info);
-      if (notice) set('allowance', notice);
+      if (notice) set('allowance', () => allowanceNotice(info));
       else remove('allowance');
       return !!info && info.used >= info.limit;
     },
@@ -88,12 +102,10 @@ export function createBanners(container) {
      */
     offline(on, templateOpen = true) {
       if (on) {
-        set('offline', {
+        set('offline', () => ({
           kind: 'neutral',
-          parts: [templateOpen
-            ? "You're offline. Printing works with the template already open; saving waits until you're back online."
-            : "You're offline. Your templates can't be loaded yet, so printing uses the standard layout. Do a test print on plain paper first."]
-        });
+          parts: [t(templateOpen ? 'app.banner.offline' : 'app.banner.offlineNoTemplate')]
+        }));
       } else remove('offline');
     }
   };

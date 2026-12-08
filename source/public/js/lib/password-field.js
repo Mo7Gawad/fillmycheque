@@ -6,6 +6,7 @@
 import { LIMITS } from '../shared/limits.js';
 import { checkPassword } from '../shared/password-policy.js';
 import { h } from './dom.js';
+import { onLangChange, t } from './i18n.js';
 
 const RULE_KEYS = ['length', 'notCommon', 'noEmailName'];
 
@@ -17,9 +18,9 @@ const RULE_KEYS = ['length', 'notCommon', 'noEmailName'];
  * @returns {string}
  */
 export function ruleText(key, met, length) {
-  if (key === 'length') return 'At least ' + LIMITS.passwordMin + ' characters (' + length + ')';
-  if (key === 'notCommon') return 'Not a common password';
-  return met === false ? 'Contains your email name' : "Doesn't contain your email name";
+  if (key === 'length') return t('auth.password.ruleLength', { min: LIMITS.passwordMin, n: length });
+  if (key === 'notCommon') return t('auth.password.ruleNotCommon');
+  return met === false ? t('auth.password.ruleEmailName') : t('auth.password.ruleNoEmailName');
 }
 
 /**
@@ -39,6 +40,7 @@ export function passwordState(password, email) {
  * (aria-pressed, aria-controls). With `withRules` it also shows the live
  * rule checklist and a strength bar with a text label. With `matchWith` it
  * says whether it matches another password field (confirmation).
+ * `label` is the dictionary key of the field's label.
  * @param {{ id: string, label: string, autocomplete: string, withRules?: boolean, emailGetter?: () => string,
  *   matchWith?: { value: () => string }, labelExtra?: Node, onInput?: () => void }} options
  * @returns {{ element: HTMLElement, input: HTMLInputElement, value: () => string, state: () => object, matches: () => boolean,
@@ -61,21 +63,22 @@ export function createPasswordField(options) {
     required: true
   });
 
-  const toggleWord = h('span', null, 'Show');
+  const toggleWord = h('span', { i18n: 'auth.password.show' });
   const toggle = h('button', {
     class: 'pw-toggle',
     type: 'button',
     'aria-pressed': 'false',
     'aria-controls': id
-  }, toggleWord, h('span', { class: 'sr-only' }, ' password'));
+  }, toggleWord, ' ', h('span', { class: 'sr-only', i18n: 'auth.password.toggleSuffix' }));
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     toggle.setAttribute('aria-pressed', show ? 'true' : 'false');
-    toggleWord.textContent = show ? 'Hide' : 'Show';
+    toggleWord.setAttribute('data-i18n', show ? 'auth.password.hide' : 'auth.password.show');
+    toggleWord.textContent = t(show ? 'auth.password.hide' : 'auth.password.show');
   });
 
-  const labelEl = h('label', { class: 'label', for: id }, label);
+  const labelEl = h('label', { class: 'label', for: id, i18n: label });
   const head = options.labelExtra ? h('div', { class: 'label-row' }, labelEl, options.labelExtra) : labelEl;
   const element = h('div', { class: 'field' }, head, h('div', { class: 'pw' }, input, toggle));
 
@@ -85,7 +88,7 @@ export function createPasswordField(options) {
   if (withRules) {
     // The bars are decoration; the label next to them carries the words.
     bars = [0, 1, 2, 3].map(() => h('span', { class: 'strength__bar', 'aria-hidden': 'true' }));
-    strengthLabel = h('span', { class: 'strength__label', id: id + '-strength' }, 'Strength: -');
+    strengthLabel = h('span', { class: 'strength__label', id: id + '-strength' }, t('auth.password.strengthNone'));
     const strength = h('div', { class: 'strength' }, bars, strengthLabel);
     const list = h('ul', { class: 'rules', id: id + '-rules' });
     for (const key of RULE_KEYS) {
@@ -119,14 +122,15 @@ export function createPasswordField(options) {
       item.li.className = met === null ? '' : met ? 'is-met' : 'is-unmet';
       item.icon.textContent = met === null ? '○' : met ? '✓' : '✕';
       item.text.textContent = ruleText(key, met, st.length);
-      item.sr.textContent = met === null ? '' : met ? ' (met)' : ' (not met)';
+      item.sr.textContent = met === null ? '' : ' ' + t(met ? 'auth.password.met' : 'auth.password.notMet');
     }
     const on = st.empty ? 0 : Math.max(1, st.strength);
     bars.forEach((bar, i) => {
       bar.classList.toggle('is-on', i < on && st.strength > 1);
       bar.classList.toggle('is-low', i < on && st.strength <= 1);
     });
-    strengthLabel.textContent = st.empty ? 'Strength: -' : 'Strength: ' + st.label;
+    strengthLabel.textContent = st.empty ? t('auth.password.strengthNone')
+      : t('auth.password.strength', { level: t('auth.password.level.' + st.strength) });
     strengthLabel.classList.toggle('is-low', !st.empty && st.strength <= 1);
     strengthLabel.classList.toggle('is-good', !st.empty && st.strength >= 3);
   }
@@ -141,7 +145,7 @@ export function createPasswordField(options) {
     }
     const same = input.value === other;
     matchEl.className = 'match ' + (same ? 'is-met' : 'is-unmet');
-    matchEl.textContent = same ? '✓ Passwords match' : "✕ Passwords don't match yet";
+    matchEl.textContent = (same ? '✓ ' : '✕ ') + t(same ? 'auth.password.match' : 'auth.password.noMatch');
   }
 
   function refresh() {
@@ -155,6 +159,7 @@ export function createPasswordField(options) {
     if (options.onInput) options.onInput();
   });
   refresh();
+  onLangChange(refresh);
 
   return {
     element,
@@ -168,7 +173,8 @@ export function createPasswordField(options) {
       input.value = '';
       input.type = 'password';
       toggle.setAttribute('aria-pressed', 'false');
-      toggleWord.textContent = 'Show';
+      toggleWord.setAttribute('data-i18n', 'auth.password.show');
+      toggleWord.textContent = t('auth.password.show');
       input.removeAttribute('aria-invalid');
       refresh();
     },

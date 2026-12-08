@@ -4,6 +4,7 @@
  */
 
 import { h } from '../lib/dom.js';
+import { t } from '../lib/i18n.js';
 import { clearStatus } from '../lib/status.js';
 
 let instances = 0;
@@ -47,7 +48,7 @@ export function openFormDialog(options) {
       ? null
       : h('button', { type: 'button', class: 'btn btn-secondary', onClick: () => {
         if (!refusesCancel()) close(null);
-      } }, options.cancelLabel || 'Cancel');
+      } }, options.cancelLabel || t('common.cancel'));
     const body = options.body === undefined ? null : h('div', { class: 'dialog__text', id: id + '-desc' }, options.body);
     const form = h('form', { class: 'dialog__body', method: 'dialog', novalidate: true },
       h('h2', { class: 'dialog__title', id: id + '-title' }, options.title),

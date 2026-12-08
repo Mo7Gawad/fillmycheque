@@ -105,6 +105,8 @@ function loadRelay(options = {}) {
   };
   const context = vm.createContext(sandbox);
   vm.runInContext(CODE_GS, context, { filename: 'Code.gs' });
+  // Apps Script shares globals between the files of a project.
+  if (options.mailText) vm.runInContext(options.mailText, context, { filename: 'MailText.gs' });
   const post = (body) => {
     const out = context.doPost({ postData: { contents: body } });
     assert.equal(out.mime, 'application/json');
@@ -328,5 +330,70 @@ describe('mail relay protocol (Node client and Code.gs)', () => {
     assert.equal(context.constantTimeEqual('abc', 'abcd'), false);
     assert.equal(context.constantTimeEqual('abcd', null), false);
     assert.equal(context.escapeHtml('<a href="x">&\'</a>'), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;');
+  });
+});
+
+describe('email language (Node client and Code.gs)', () => {
+  const MAIL_TEXT_GS = readFileSync(new URL('../apps-script/MailText.gs', import.meta.url), 'utf8');
+  // A stand-in Arabic table: only some texts, so the rest falls back to English.
+  const ARABIC = 'var MAIL_TEXT = { ar: { "mail.signin.subject": "رمز الدخول", "mail.signin.intro": "رمزك هو:",' +
+    ' "mail.digest.text#two": "طلبان ({newCount} جديد)", "mail.digest.text#other": "{count} طلبات" } };';
+
+  it('sends English exactly as before, with or without MailText.gs', async () => {
+    const plain = loadRelay();
+    const withText = loadRelay({ mailText: MAIL_TEXT_GS });
+    await clientFor(plain).send('signin_code', 'layla@example.net', { code: '481902' });
+    await clientFor(withText).send('signin_code', 'layla@example.net', { code: '481902' }, 'en');
+    assert.deepEqual(withText.state.sent[0], plain.state.sent[0]);
+    assert.doesNotMatch(plain.state.sent[0].htmlBody, /dir=/);
+  });
+
+  it('leaves lang out for English and sends it for Arabic', async () => {
+    const payloads = [];
+    const relay = loadRelay({ mailText: ARABIC });
+    const fetchImpl = async (url, init) => {
+      payloads.push(JSON.parse(Buffer.from(JSON.parse(init.body).p, 'base64url').toString('utf8')));
+      return new Response(relay.context.doPost({ postData: { contents: init.body } }).getContent(), { status: 200 });
+    };
+    const client = createRelayClient({ url: 'https://relay.example/exec', secret: SECRET, clock: createClock(NOW), fetchImpl });
+    await client.send('signin_code', 'layla@example.net', { code: '111111' });
+    await client.send('signin_code', 'layla@example.net', { code: '222222' }, 'ar');
+    assert.equal('lang' in payloads[0], false);
+    assert.equal(payloads[1].lang, 'ar');
+    const msg = relay.state.sent[1];
+    assert.equal(msg.subject, 'رمز الدخول');
+    assert.match(msg.body, /^رمزك هو:/);
+    // Missing text falls back to English with the same meaning.
+    assert.match(msg.body, /It expires in 5 minutes\./);
+    assert.match(msg.htmlBody, /^<div dir="rtl" lang="ar" style="[^"]*text-align:right;/);
+    assert.match(msg.htmlBody, /<p dir="ltr" style="[^"]*">222222<\/p>/);
+  });
+
+  it('uses the Arabic plural forms and fills values as text', () => {
+    const relay = loadRelay({ mailText: ARABIC });
+    assert.match(relay.context.buildEmail('admin_digest', { count: 2, newCount: 1 }, APP_URL, 'ar').body, /^طلبان \(1 جديد\)/);
+    assert.match(relay.context.buildEmail('admin_digest', { count: 7, newCount: 0 }, APP_URL, 'ar').body, /^7 طلبات/);
+    const mail = relay.context.buildEmail('support_change', { templateName: '{note}<b>', note: 'x' }, APP_URL, 'ar');
+    assert.match(mail.body, /"\{note\}<b>"/);
+    assert.ok(mail.htmlBody.includes('&quot;{note}&lt;b&gt;&quot;'));
+  });
+
+  it('refuses an unknown language, and the client retries once in English', async () => {
+    const relay = loadRelay();
+    assert.deepEqual(relay.post(signed(sendPayload({ lang: 'fr' }))), { ok: false, error: 'bad_request' });
+    assert.deepEqual(relay.post(signed(sendPayload({ lang: 7 }))), { ok: false, error: 'bad_request' });
+    assert.deepEqual(relay.post(signed({ v: 1, ts: NOW, nonce: 'nonce_quota_lang_1', action: 'quota', lang: 'ar' })),
+      { ok: false, error: 'bad_request' });
+    let calls = 0;
+    const fetchImpl = async (url, init) => {
+      calls += 1;
+      const payload = JSON.parse(Buffer.from(JSON.parse(init.body).p, 'base64url').toString('utf8'));
+      // An older relay that does not know lang yet.
+      if ('lang' in payload) return new Response(JSON.stringify({ ok: false, error: 'bad_request' }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, remaining: 5 }), { status: 200 });
+    };
+    const client = createRelayClient({ url: 'https://relay.example/exec', secret: SECRET, clock: createClock(NOW), fetchImpl });
+    assert.deepEqual(await client.send('password_changed', 'a@example.com', {}, 'ar-EG'), { ok: true, remaining: 5 });
+    assert.equal(calls, 2);
   });
 });

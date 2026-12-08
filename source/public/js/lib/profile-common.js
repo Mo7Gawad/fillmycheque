@@ -6,6 +6,7 @@
 import { LIMITS } from '../shared/limits.js';
 import { h } from './dom.js';
 import { formatDate } from './format.js';
+import { t } from './i18n.js';
 import { clearStatus, showStatus } from './status.js';
 
 // A sign-in this recent is shown as "now".
@@ -41,16 +42,16 @@ export function clockTime(value) {
  */
 export function signinTimeLabel(at, options = {}) {
   const now = toDate(options.now === undefined ? Date.now() : options.now);
-  if (options.current) return 'now';
+  if (options.current) return t('time.now');
   const date = toDate(at);
   if (!date || !now) return '';
   const diff = now.getTime() - date.getTime();
-  if (diff < NOW_WINDOW) return 'now';
-  if (sameDay(date, now)) return 'today ' + clockTime(date);
+  if (diff < NOW_WINDOW) return t('time.now');
+  if (sameDay(date, now)) return t('time.today', { time: clockTime(date) });
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  if (sameDay(date, yesterday)) return 'yesterday ' + clockTime(date);
+  if (sameDay(date, yesterday)) return t('time.yesterday', { time: clockTime(date) });
   const day = formatDate(date, now);
-  return options.withTime ? day + ' ' + clockTime(date) : day;
+  return options.withTime ? t('time.dayTime', { day, time: clockTime(date) }) : day;
 }
 
 /**
@@ -62,7 +63,7 @@ export function signinTimeLabel(at, options = {}) {
 export function activityTimeLabel(at, now = Date.now()) {
   const date = toDate(at);
   if (!date) return '';
-  return formatDate(date, now) + ', ' + clockTime(date);
+  return t('time.dateTime', { date: formatDate(date, now), time: clockTime(date) });
 }
 
 /**
@@ -74,7 +75,17 @@ export function activityTimeLabel(at, now = Date.now()) {
  */
 export function passwordChangedText(at, now = Date.now()) {
   const day = at ? formatDate(at, now) : '';
-  return day ? 'last changed ' + day : '';
+  return day ? t('profile.passwordChanged', { date: day }) : '';
+}
+
+/**
+ * The device name of a sign-in. Browser and system names stay as the server
+ * wrote them; the server's "Unknown device" is shown in the page language.
+ * @param {string|undefined} device
+ * @returns {string}
+ */
+export function deviceName(device) {
+  return !device || device === 'Unknown device' ? t('device.unknown') : device;
 }
 
 /**
@@ -85,12 +96,12 @@ export function passwordChangedText(at, now = Date.now()) {
  */
 export function sessionsList(sessions, options = {}) {
   const list = Array.isArray(sessions) ? sessions : [];
-  if (!list.length) return h('p', { class: 'muted small' }, 'No sign-ins to show.');
+  if (!list.length) return h('p', { class: 'muted small', i18n: 'profile.noSignins' });
   const now = options.now === undefined ? Date.now() : options.now;
   return h('ul', { class: 'pf-list', id: options.id || null }, list.map((s) => h('li', { class: 'pf-list__item' },
     h('span', { class: 'pf-list__main' },
-      h('b', null, s.device || 'Unknown device'),
-      s.current ? [' ', h('span', { class: 'badge badge--info' }, 'This device')] : null),
+      h('b', null, deviceName(s.device)),
+      s.current ? [' ', h('span', { class: 'badge badge--info', i18n: 'profile.thisDevice' })] : null),
     h('span', { class: 'muted pf-list__time' }, signinTimeLabel(s.at, { now, current: !!s.current, withTime: !!options.withTime })))));
 }
 
@@ -107,14 +118,14 @@ export function createNameForm(options) {
     class: 'input', id: options.id, name: 'name', type: 'text', autocomplete: 'name',
     maxlength: String(LIMITS.nameMax), required: true, value: options.value || ''
   });
-  const button = h('button', { class: 'btn btn-sm', type: 'submit' }, 'Save');
+  const button = h('button', { class: 'btn btn-sm', type: 'submit', i18n: 'common.save' });
   const status = h('div', { class: 'status-region pf-inline-status', id: options.id + '-status' });
   let saved = input.value;
   // A guard flag and aria-busy instead of disabling the button, which would
   // drop keyboard focus to the page.
   let saving = false;
   const form = h('form', { class: 'pf-name', novalidate: true },
-    h('label', { class: 'label', for: options.id }, 'Name'),
+    h('label', { class: 'label', for: options.id, i18n: 'profile.name' }),
     h('div', { class: 'pf-name__row' }, input, button),
     status);
 
@@ -139,7 +150,7 @@ export function createNameForm(options) {
       const stored = await options.save(name);
       saved = typeof stored === 'string' ? stored : name;
       input.value = saved;
-      showStatus(status, 'ok', 'Saved');
+      showStatus(status, 'ok', t('common.saved'));
       if (options.onSaved) options.onSaved(saved);
     } catch (err) {
       options.showErr(status, err);

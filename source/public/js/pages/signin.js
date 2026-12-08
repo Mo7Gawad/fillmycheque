@@ -7,11 +7,15 @@ import { api } from '../lib/api.js';
 import { createCodeStep } from '../lib/code-step.js';
 import { holdButton, isHeld, releaseButton } from '../lib/countdown.js';
 import { h, qs } from '../lib/dom.js';
+import { t } from '../lib/i18n.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { createPasswordField } from '../lib/password-field.js';
 import { clearFieldError, clearStatus, markFieldError, showError, showStatus } from '../lib/status.js';
 import { looksLikeEmail } from '../lib/validate.js';
 
 const APP_URL = '/app';
+
+await initPageLanguage();
 
 const stepPassword = qs('#step-password');
 const stepCode = qs('#step-code');
@@ -22,9 +26,9 @@ const emailInput = qs('#email');
 
 const password = createPasswordField({
   id: 'password',
-  label: 'Password',
+  label: 'auth.signin.password',
   autocomplete: 'current-password',
-  labelExtra: h('a', { href: '/reset', class: 'only-wide' }, 'Forgot password?')
+  labelExtra: h('a', { href: '/reset', class: 'only-wide', i18n: 'auth.signin.forgot' })
 });
 qs('#password-slot').appendChild(password.element);
 
@@ -125,13 +129,13 @@ emailInput.addEventListener('input', () => {
 // One-time notice left by the profile page (account deleted, logged out
 // everywhere). Only known words are shown; the key is removed at once.
 const NOTICES = {
-  deleted: 'Your account and all its data were deleted. Your photos and drafts on this device were cleared too.',
-  logged_out_all: 'You were logged out on every device.'
+  deleted: 'auth.signin.notice.deleted',
+  logged_out_all: 'auth.signin.notice.loggedOutAll'
 };
 try {
   const notice = window.sessionStorage.getItem('fmc.notice');
   window.sessionStorage.removeItem('fmc.notice');
-  if (notice && Object.hasOwn(NOTICES, notice)) showStatus(signinStatus, 'ok', NOTICES[notice]);
+  if (notice && Object.hasOwn(NOTICES, notice)) showStatus(signinStatus, 'ok', t(NOTICES[notice]));
 } catch {
   // Storage blocked: no notice.
 }

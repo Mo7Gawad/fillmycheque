@@ -24,7 +24,7 @@
 
 .skip-link {
   position: absolute;
-  left: 8px;
+  inset-inline-start: 8px;
   top: -60px;
   z-index: 50;
   padding: 8px 12px;
@@ -80,7 +80,7 @@
 }
 
 .topbar__email {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--muted);
   font-size: 13.5px;
   overflow: hidden;
@@ -95,7 +95,12 @@
 
 .topbar__email:empty + .menu,
 .menu:first-child {
-  margin-left: auto;
+  margin-inline-start: auto;
+}
+
+/* The language switch sits next to the menu. */
+.topbar__email:empty + .lang-bar--top {
+  margin-inline-start: auto;
 }
 
 .menu__button {
@@ -109,7 +114,7 @@
 
 .menu__list {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: calc(100% + 6px);
   z-index: 30;
   min-width: 230px;
@@ -133,7 +138,7 @@
   background: none;
   color: var(--ink);
   font-size: 14px;
-  text-align: left;
+  text-align: start;
   text-decoration: none;
   cursor: pointer;
 }
@@ -176,7 +181,7 @@
   margin: 0 0 12px;
   padding: 10px 14px;
   border: 1px solid var(--accent);
-  border-left-width: 4px;
+  border-inline-start-width: 4px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent-ink);
@@ -250,7 +255,7 @@
 }
 
 .tplbar__saved {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: 13px;
   color: var(--success-ink);
 }
@@ -353,7 +358,13 @@
 }
 
 .wedit .input {
-  padding-right: 56px;
+  padding-inline-end: 56px;
+}
+
+/* The field reads left to right but the button sits at the page's end (left). */
+[dir="rtl"] .wedit .input {
+  padding-right: 11px;
+  padding-left: 56px;
 }
 
 .wedit .input.dirty {
@@ -363,7 +374,7 @@
 
 .wedit button {
   position: absolute;
-  right: 4px;
+  inset-inline-end: 4px;
   top: 50%;
   transform: translateY(-50%);
   min-width: 44px;
@@ -595,7 +606,8 @@
 }
 
 .lock {
-  margin: 0 0 0 auto;
+  margin: 0;
+  margin-inline-start: auto;
   color: var(--ink);
   font-size: 13.5px;
   min-height: 32px;
@@ -617,8 +629,9 @@
 .pos-table td,
 .pos-table th {
   white-space: nowrap;
-  padding: 4px 10px 4px 0;
-  text-align: left;
+  padding-block: 4px;
+  padding-inline: 0 10px;
+  text-align: start;
   font-weight: normal;
   vertical-align: middle;
 }
@@ -857,7 +870,8 @@ tr.changed .pos-name::after,
 }
 
 .how ol {
-  margin: 6px 0 8px 18px;
+  margin-block: 6px 8px;
+  margin-inline: 18px 0;
   padding: 0;
 }
 
@@ -952,7 +966,15 @@ tr.changed .pos-name::after,
   }
 
   .menu {
-    margin-left: auto;
+    margin-inline-start: auto;
+  }
+
+  .topbar .lang-bar--top {
+    margin-inline-start: auto;
+  }
+
+  .lang-bar--top + .menu {
+    margin-inline-start: 0;
   }
 
   .form {
@@ -982,7 +1004,7 @@ tr.changed .pos-name::after,
   }
 
   .tplbar__saved {
-    margin-left: 0;
+    margin-inline-start: 0;
   }
 
   .banners .banner {
@@ -996,7 +1018,7 @@ tr.changed .pos-name::after,
 
   .banners .banner .banner__actions {
     flex-basis: 100%;
-    padding-left: calc(1.1em + 8px);
+    padding-inline-start: calc(1.1em + 8px);
   }
 
   .phone-note {
@@ -1006,8 +1028,8 @@ tr.changed .pos-name::after,
   /* Print buttons pinned to the bottom, within thumb reach. */
   .actions {
     position: fixed;
-    left: 0;
-    right: 0;
+    inset-inline-start: 0;
+    inset-inline-end: 0;
     bottom: 0;
     z-index: 20;
     margin: 0;
@@ -1029,7 +1051,7 @@ tr.changed .pos-name::after,
   }
 
   .lock {
-    margin-left: 0;
+    margin-inline-start: 0;
     min-height: var(--tap);
   }
 
@@ -1124,17 +1146,23 @@ tr.changed .pos-name::after,
 
 .pf-ro__lock {
   position: absolute;
-  left: 11px;
+  inset-inline-start: 11px;
   top: 50%;
   transform: translateY(-50%);
   font-size: 13px;
 }
 
 .input.pf-ro__input {
-  padding-left: 34px;
+  padding-inline-start: 34px;
   background: var(--surface-sunken);
   border-color: var(--line);
   color: var(--neutral-ink);
+}
+
+/* The email reads left to right but the lock sits at the page's start (right). */
+[dir="rtl"] .input.pf-ro__input {
+  padding-left: 11px;
+  padding-right: 34px;
 }
 
 .pf-actions {

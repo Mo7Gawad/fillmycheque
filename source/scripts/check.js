@@ -40,7 +40,7 @@ for (const file of files) {
 }
 
 // The Apps Script relay is plain script (not a module): compile it without running it.
-const scripts = [path.join(ROOT, 'apps-script', 'Code.gs')];
+const scripts = [path.join(ROOT, 'apps-script', 'Code.gs'), path.join(ROOT, 'apps-script', 'MailText.gs')];
 for (const file of scripts) {
   try {
     new vm.Script(readFileSync(file, 'utf8'), { filename: file });

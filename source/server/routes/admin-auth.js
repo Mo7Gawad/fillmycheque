@@ -16,6 +16,7 @@ import { isOtpCode } from '../crypto/codes.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { generateSecret, otpauthUri } from '../crypto/totp.js';
 import { invalidInput } from '../http/guards.js';
+import { pickedLang, requestLang } from '../http/cookies.js';
 import { HttpError } from '../http/respond.js';
 import * as adminAccount from '../repo/admin-account.js';
 import { PreconditionFailedError } from '../storage/store.js';
@@ -98,6 +99,11 @@ function iso(ms) {
   return new Date(ms).toISOString();
 }
 
+/** Language to keep with the admin record on sign-in: the one picked on the page wins. */
+function signinLang(ctx, account) {
+  return pickedLang(ctx.req) || account.lang || requestLang(ctx.req);
+}
+
 async function setupStatus(ctx) {
   if (!ctx.config.adminSetupToken) return { open: false };
   const found = await adminAccount.get(ctx);
@@ -173,7 +179,8 @@ async function setupConfirm(ctx) {
         recovery: recovery.entries,
         sessionVersion: 1,
         sessions: [entry],
-        lock: newLock()
+        lock: newLock(),
+        lang: signinLang(ctx, a)
       };
     }, { from: found, retries: 0 });
   } catch (err) {
@@ -230,7 +237,8 @@ async function verify(ctx) {
   const reservation = await reserveAdminAttempt(ctx, found, now);
 
   const { sid, entry } = newAdminSession(ctx.req, now);
-  const addSession = (a) => ({ ...a, sessions: withSession(a, entry) });
+  // The language rides on the same write as the new session.
+  const addSession = (a) => ({ ...a, sessions: withSession(a, entry), lang: signinLang(ctx, a) });
   const saved = input.code !== null
     ? await useTotp(ctx, reservation, input.code, addSession)
     : await useRecovery(ctx, reservation, input.recoveryCode, addSession);
@@ -340,7 +348,8 @@ async function forgotComplete(ctx) {
       passwordChangedAt: iso(now),
       sessionVersion: a.sessionVersion + 1,
       sessions: [entry],
-      lock: recordSuccess(a.lock)
+      lock: recordSuccess(a.lock),
+      lang: signinLang(ctx, a)
     };
   }, { from: found });
   if (!saved || !saved.changed) {

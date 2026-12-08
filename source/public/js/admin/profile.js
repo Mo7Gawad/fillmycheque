@@ -7,6 +7,7 @@ import { holdButton } from '../lib/countdown.js';
 import { confirmDialog } from '../lib/dialog.js';
 import { h, replaceChildren } from '../lib/dom.js';
 import { formatDate } from '../lib/format.js';
+import { onLangChange, t, tNodes } from '../lib/i18n.js';
 import { openFormDialog } from '../lib/form-dialog.js';
 import { createOtpInput } from '../lib/otp-input.js';
 import { createPasswordField } from '../lib/password-field.js';
@@ -31,7 +32,7 @@ const BLOCKING = new Set(['paused', 'locked', 'rate_limited']);
  */
 export function recoveryCountState(left) {
   const n = Number.isFinite(left) && left > 0 ? Math.floor(left) : 0;
-  return { left: n, text: n + ' of ' + RECOVERY_TOTAL + ' left', warn: n <= RECOVERY_WARN_AT };
+  return { left: n, text: t('admin.profile.codesLeft', { n, total: RECOVERY_TOTAL }), warn: n <= RECOVERY_WARN_AT };
 }
 
 /**
@@ -42,14 +43,15 @@ export function recoveryCountState(left) {
  */
 export function totpSinceText(since, now = Date.now()) {
   const day = since ? formatDate(since, now) : '';
-  return day ? ' · set up ' + day : '';
+  return day ? ' · ' + t('admin.profile.setUp', { date: day }) : '';
 }
 
 const page = { deps: null, me: null, els: {} };
 
+// `title` is a dictionary key.
 function card(id, title, ...children) {
   return h('section', { class: 'card pf-card', id, 'aria-labelledby': id + '-title' },
-    h('h2', { class: 'pf-card__title', id: id + '-title', tabindex: '-1' }, title),
+    h('h2', { class: 'pf-card__title', id: id + '-title', tabindex: '-1' }, h('span', { i18n: title })),
     children);
 }
 
@@ -59,7 +61,7 @@ function codeFailed(ui, otp, err, state, context) {
   otp.setError(true);
   if (err.error === 'paused' || err.error === 'locked') {
     const { kind, parts } = describeAdminError(err, context);
-    showStatus(ui.status, kind, [...parts, ' Cancel and try again later.']);
+    showStatus(ui.status, kind, [...parts, ' ', t('admin.stepup.tryLater')]);
     otp.setDisabled(true);
     state.blocked = true;
     ui.refresh();
@@ -97,28 +99,28 @@ function profileCard(me) {
     },
     showErr: (where, err) => showAdminError(where, err)
   });
-  return card('pa-profile', 'Profile',
+  return card('pa-profile', 'admin.profile.title',
     name.element,
     h('div', { class: 'field pf-ro' },
-      h('label', { class: 'label', for: 'pa-email' }, 'Admin email'),
+      h('label', { class: 'label', for: 'pa-email', i18n: 'admin.profile.email' }),
       h('div', { class: 'pf-ro__box' },
         h('span', { class: 'pf-ro__lock', 'aria-hidden': 'true' }, '🔒'),
-        h('input', { class: 'input pf-ro__input', id: 'pa-email', type: 'email', readOnly: true, value: me.email, 'aria-describedby': 'pa-email-hint' })),
-      h('p', { class: 'hint', id: 'pa-email-hint' }, 'Set in the Vercel settings; change it there.')));
+        h('input', { class: 'input pf-ro__input', id: 'pa-email', type: 'email', dir: 'ltr', readOnly: true, value: me.email, 'aria-describedby': 'pa-email-hint' })),
+      h('p', { class: 'hint', id: 'pa-email-hint', i18n: 'admin.profile.emailHint' })));
 }
 
 // ---------- Password ----------
 
 function passwordCard(me) {
   const status = h('div', { class: 'status-region', id: 'pa-pw-status' });
-  const current = createPasswordField({ id: 'pa-current', label: 'Current password', autocomplete: 'current-password' });
+  const current = createPasswordField({ id: 'pa-current', label: 'admin.profile.currentPassword', autocomplete: 'current-password' });
   const next = createPasswordField({
-    id: 'pa-new', label: 'New password', autocomplete: 'new-password', withRules: true,
+    id: 'pa-new', label: 'auth.newPassword', autocomplete: 'new-password', withRules: true,
     emailGetter: () => (page.me ? page.me.email : '')
   });
-  const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Change password');
+  const submit = h('button', { class: 'btn btn-primary', type: 'submit', i18n: 'admin.profile.changePassword' });
   const otp = createOtpInput({
-    label: 'Confirm with a Microsoft Authenticator code',
+    label: 'admin.profile.confirmWithCode',
     // The code is usually typed last: send the form once everything is there.
     onComplete: () => {
       if (current.value() && next.value()) form.requestSubmit();
@@ -129,7 +131,7 @@ function passwordCard(me) {
     username, current.element, next.element, h('div', { class: 'field pa-otp' }, otp.element), status,
     h('div', { class: 'pf-actions' }, submit));
   const changed = h('span', { class: 'muted pf-card__note' });
-  const section = card('pa-password', 'Password', form);
+  const section = card('pa-password', 'auth.signin.password', form);
   section.querySelector('.pf-card__title').append(changed);
   page.els.pwChanged = changed;
 
@@ -150,7 +152,7 @@ function passwordCard(me) {
       return;
     }
     if (next.value() === current.value()) {
-      markFieldError(next.input, showStatus(status, 'error', 'Choose a new password that is different from the current one.'));
+      markFieldError(next.input, showStatus(status, 'error', t('admin.profile.samePassword')));
       next.focus();
       return;
     }
@@ -194,7 +196,7 @@ function passwordCard(me) {
     current.reset();
     next.reset();
     otp.reset();
-    const msg = showStatus(status, 'ok', 'Password changed. Your other admin sessions were signed out.');
+    const msg = showStatus(status, 'ok', t('admin.profile.passwordChanged'));
     msg.tabIndex = -1;
     msg.focus();
     refresh();
@@ -208,24 +210,24 @@ function authenticatorCard() {
   const status = h('div', { class: 'status-region', id: 'pa-auth-status' });
   const since = h('span');
   const count = h('span', { class: 'pa-count' });
-  const generate = h('button', { class: 'btn btn-sm', type: 'button', 'aria-describedby': 'pa-codes-note', onClick: () => regenerate(status) },
-    'Generate new codes');
-  const replace = h('button', { class: 'btn btn-sm', type: 'button', 'aria-describedby': 'pa-replace-note', onClick: () => replaceAuthenticator(status) },
-    'Replace…');
+  const generate = h('button', { class: 'btn btn-sm', type: 'button', 'aria-describedby': 'pa-codes-note', onClick: () => regenerate(status),
+    i18n: 'admin.profile.generate' });
+  const replace = h('button', { class: 'btn btn-sm', type: 'button', 'aria-describedby': 'pa-replace-note', onClick: () => replaceAuthenticator(status),
+    i18n: 'admin.profile.replaceButton' });
   page.els.since = since;
   page.els.count = count;
-  return card('pa-auth', 'Authenticator',
+  return card('pa-auth', 'admin.profile.authTitle',
     h('div', { class: 'status status--ok pa-connected', role: 'status' },
       h('span', { class: 'status__icon', 'aria-hidden': 'true' }, '✓'),
-      h('span', { class: 'status__text' }, h('b', null, 'Microsoft Authenticator connected'), since)),
+      h('span', { class: 'status__text' }, h('b', { i18n: 'admin.profile.connected' }), since)),
     h('ul', { class: 'pf-list pa-auth-list' },
       h('li', { class: 'pf-list__item' },
-        h('span', { class: 'pf-list__main' }, h('b', null, 'Recovery codes:'), ' ', count,
-          h('span', { class: 'muted small pf-list__sub', id: 'pa-codes-note' }, 'New codes replace all old ones. Needs an authenticator code.')),
+        h('span', { class: 'pf-list__main' }, h('b', { i18n: 'admin.profile.codesLabel' }), ' ', count,
+          h('span', { class: 'muted small pf-list__sub', id: 'pa-codes-note', i18n: 'admin.profile.codesNote' })),
         generate),
       h('li', { class: 'pf-list__item' },
-        h('span', { class: 'pf-list__main' }, h('b', null, 'Replace authenticator'), ' (new phone)',
-          h('span', { class: 'muted small pf-list__sub', id: 'pa-replace-note' }, 'Needs the current authenticator code or a recovery code.')),
+        h('span', { class: 'pf-list__main' }, h('b', { i18n: 'admin.profile.replaceTitle' }), ' ', h('span', { i18n: 'admin.profile.newPhone' }),
+          h('span', { class: 'muted small pf-list__sub', id: 'pa-replace-note', i18n: 'admin.profile.replaceNote' })),
         replace)),
     status);
 }
@@ -238,7 +240,7 @@ function paintFacts() {
     const state = recoveryCountState(me.recoveryLeft);
     page.els.count.className = 'pa-count' + (state.warn ? ' pa-count--warn' : '');
     replaceChildren(page.els.count, state.warn ? h('span', { 'aria-hidden': 'true' }, '⚠ ') : null, state.text,
-      state.warn ? h('span', { class: 'sr-only' }, ' (running low)') : null);
+      state.warn ? h('span', { class: 'sr-only' }, ' ', t('admin.profile.runningLow')) : null);
   }
   if (page.els.pwChanged) {
     const text = passwordChangedText(me.passwordChangedAt);
@@ -253,15 +255,15 @@ async function regenerate(status) {
   let otp = null;
   const state = { blocked: false };
   const codes = await openFormDialog({
-    title: 'Generate new recovery codes',
+    title: t('admin.profile.regenTitle'),
     body: [
-      h('p', null, 'New codes replace all old ones; the old codes stop working at once. Enter the current code from Microsoft Authenticator to continue.'),
+      h('p', { i18n: 'admin.profile.regenText' }),
       h('div', { class: 'stepup__otp' })
     ],
-    submitLabel: 'Generate new codes',
+    submitLabel: t('admin.profile.generate'),
     canSubmit: () => !state.blocked,
     onOpen(ui) {
-      otp = createOtpInput({ label: '6-digit code from Microsoft Authenticator', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
+      otp = createOtpInput({ label: 'admin.codeFromApp', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
       ui.dialog.querySelector('.stepup__otp').appendChild(otp.element);
       otp.focus();
     },
@@ -280,8 +282,8 @@ async function regenerate(status) {
   });
   if (!Array.isArray(codes)) return;
   const saved = await showNewCodes(codes);
-  if (saved) showStatus(status, 'ok', 'New recovery codes are ready. The old ones no longer work.');
-  else showStatus(status, 'warn', 'The new recovery codes were closed before they were saved. Generate new codes again and keep them somewhere safe; the old ones no longer work.');
+  if (saved) showStatus(status, 'ok', t('admin.profile.codesReady'));
+  else showStatus(status, 'warn', t('admin.profile.codesNotSaved'));
   refresh();
 }
 
@@ -295,7 +297,7 @@ async function showNewCodes(codes) {
   let refreshDialog = () => {};
   const panel = createRecoveryCodes({
     idPrefix: 'pa-codes',
-    intro: 'Your old codes no longer work.',
+    intro: 'admin.codes.oldGone',
     onSavedChange: () => refreshDialog()
   });
   const guard = (event) => {
@@ -309,9 +311,9 @@ async function showNewCodes(codes) {
   let saved = false;
   try {
     const done = await openFormDialog({
-      title: 'Your new recovery codes',
+      title: t('admin.profile.newCodesTitle'),
       body: panel.element,
-      submitLabel: 'Done',
+      submitLabel: t('common.done'),
       cancelLabel: null,
       canCancel: () => panel.isSaved(),
       canSubmit: () => panel.isSaved(),
@@ -341,34 +343,36 @@ async function replaceAuthenticator(status) {
   const state = { blocked: false };
   const otpSlot = h('div', { class: 'stepup__otp' });
   const recoveryInput = h('input', {
-    class: 'input input-code', id: 'pa-replace-recovery', type: 'text', autocomplete: 'off', autocapitalize: 'characters',
+    class: 'input input-code', id: 'pa-replace-recovery', type: 'text', dir: 'ltr', autocomplete: 'off', autocapitalize: 'characters',
     spellcheck: 'false', maxlength: '12', placeholder: 'XXXX-XXXX'
   });
   const recoveryField = h('div', { class: 'field', hidden: true },
-    h('label', { class: 'label', for: 'pa-replace-recovery' }, 'Recovery code'), recoveryInput,
-    h('p', { class: 'hint' }, 'Uses up that recovery code.'));
-  const toggle = h('button', { class: 'btn-link', type: 'button' }, 'Old phone gone? Use a recovery code instead');
+    h('label', { class: 'label', for: 'pa-replace-recovery', i18n: 'admin.profile.recoveryCode' }), recoveryInput,
+    h('p', { class: 'hint', i18n: 'admin.profile.usesUp' }));
+  const toggle = h('button', { class: 'btn-link', type: 'button', i18n: 'admin.profile.useRecovery' });
   recoveryInput.addEventListener('input', () => {
     recoveryInput.value = formatRecoveryTyping(recoveryInput.value);
     recoveryInput.removeAttribute('aria-invalid');
   });
 
   const answer = await openFormDialog({
-    title: 'Replace authenticator',
+    title: t('admin.profile.replaceTitle'),
     body: [
-      h('p', null, 'Use this when you move to a new phone. First confirm it is you with the current code from Microsoft Authenticator, or with one recovery code if the old phone is gone.'),
+      h('p', { i18n: 'admin.profile.replaceText' }),
       otpSlot, recoveryField, h('p', { class: 'pa-toggle-row' }, toggle)
     ],
-    submitLabel: 'Continue',
+    submitLabel: t('common.continue'),
     canSubmit: () => !state.blocked,
     onOpen(ui) {
-      otp = createOtpInput({ label: '6-digit code from Microsoft Authenticator', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
+      otp = createOtpInput({ label: 'admin.codeFromApp', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
       otpSlot.appendChild(otp.element);
       toggle.addEventListener('click', () => {
         useRecovery = !useRecovery;
         otpSlot.hidden = useRecovery;
         recoveryField.hidden = !useRecovery;
-        toggle.textContent = useRecovery ? 'Use an authenticator code instead' : 'Old phone gone? Use a recovery code instead';
+        const key = useRecovery ? 'admin.profile.useCode' : 'admin.profile.useRecovery';
+        toggle.setAttribute('data-i18n', key);
+        toggle.textContent = t(key);
         clearStatus(ui.status);
         if (useRecovery) recoveryInput.focus();
         else otp.focus();
@@ -415,19 +419,20 @@ async function replaceAuthenticator(status) {
   if (answer.usedRecovery) refresh();
   const result = await scanNewPhone(answer);
   if (result === true) {
-    const parts = ['New authenticator connected. Your other admin sessions were signed out. Delete the old “fillmycheque · admin” entry from the old phone.'];
+    const parts = [t('admin.profile.replaced')];
     if (answer.usedRecovery && page.me) parts.push(' ' + recoveryLeftText(Math.max(0, page.me.recoveryLeft)));
     showStatus(status, 'ok', parts);
     refresh();
   } else if (result === 'expired') {
-    showStatus(status, 'warn', 'This step timed out. Start the replacement again; your current authenticator still works.');
+    showStatus(status, 'warn', t('admin.profile.timedOut'));
   } else if (result !== 'signed_out') {
     if (answer.usedRecovery) {
-      // A recovery code was spent in step 1, so "Nothing changed" would be wrong.
-      const left = page.me ? recoveryLeftText(Math.max(0, page.me.recoveryLeft)) : 'One recovery code was used.';
-      showStatus(status, 'info', 'The authenticator was not replaced. ' + left);
+      // A recovery code was spent in step 1, so "Nothing changed" would be
+      // wrong: "The authenticator was not replaced. " and the codes left.
+      const left = page.me ? recoveryLeftText(Math.max(0, page.me.recoveryLeft)) : t('admin.profile.oneCodeUsed');
+      showStatus(status, 'info', t('admin.profile.notReplaced') + ' ' + left);
     } else {
-      showStatus(status, 'info', 'Nothing changed. Your current authenticator still works.');
+      showStatus(status, 'info', t('admin.profile.nothingChanged'));
     }
   }
 }
@@ -440,13 +445,13 @@ async function replaceAuthenticator(status) {
  */
 function scanNewPhone(answer) {
   let otp = null;
-  const canvas = h('canvas', { class: 'qr__canvas', role: 'img', 'aria-label': 'QR code to add fillmycheque admin to Microsoft Authenticator on the new phone' });
+  const canvas = h('canvas', { class: 'qr__canvas', role: 'img', i18nAttr: { 'aria-label': 'admin.profile.qrLabel' } });
   const manual = h('dl', { class: 'manual', id: 'pa-manual-key', hidden: true },
-    h('dt', null, 'Account'), h('dd', null, 'fillmycheque · admin'),
-    h('dt', null, 'Key'), h('dd', null, h('code', { class: 'manual__key' }, groupKey(answer.secret))),
-    h('dt', null, 'Type'), h('dd', null, 'Time-based'));
-  const manualToggle = h('button', { class: 'btn-link', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'pa-manual-key' },
-    "Can't scan? Enter code manually");
+    h('dt', { i18n: 'adminSetup.account' }), h('dd', { dir: 'ltr' }, 'fillmycheque · admin'),
+    h('dt', { i18n: 'adminSetup.key' }), h('dd', { dir: 'ltr' }, h('code', { class: 'manual__key' }, groupKey(answer.secret))),
+    h('dt', { i18n: 'adminSetup.type' }), h('dd', { i18n: 'adminSetup.timeBased' }));
+  const manualToggle = h('button', { class: 'btn-link', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'pa-manual-key',
+    i18n: 'adminSetup.manualToggle' });
   manualToggle.addEventListener('click', () => {
     manual.hidden = !manual.hidden;
     manualToggle.setAttribute('aria-expanded', manual.hidden ? 'false' : 'true');
@@ -461,22 +466,22 @@ function scanNewPhone(answer) {
   }
   const otpSlot = h('div', { class: 'stepup__otp' });
   return openFormDialog({
-    title: 'Add the new phone',
+    title: t('admin.profile.addPhoneTitle'),
     body: [
       h('ol', { class: 'setup-steps' },
-        h('li', null, 'Open ', h('b', null, 'Microsoft Authenticator'), ' on the new phone'),
-        h('li', null, 'Tap ', h('b', null, '+'), ' → ', h('b', null, 'Other account (Google, Facebook, etc.)')),
-        h('li', null, 'Scan this QR code')),
+        h('li', null, tNodes('admin.profile.scan1', { app: { strong: 'Microsoft Authenticator' } })),
+        h('li', null, tNodes('adminSetup.scan2', { plus: { strong: '+' }, other: { strong: t('adminSetup.scanOther') } })),
+        h('li', { i18n: 'adminSetup.scan3' })),
       h('div', { class: 'qr' }, canvas),
       manualToggle, manual,
-      h('p', { class: 'pa-scan-lead', id: 'pa-scan-lead' }, 'Then enter the 6-digit code the new entry shows.'),
+      h('p', { class: 'pa-scan-lead', id: 'pa-scan-lead', i18n: 'admin.profile.scanLead' }),
       otpSlot,
-      h('p', { class: 'muted small' }, "Wrong? Check the phone's time is set automatically.")
+      h('p', { class: 'muted small', i18n: 'adminSetup.wrongTip' })
     ],
-    submitLabel: 'Confirm new phone',
+    submitLabel: t('admin.profile.confirmPhone'),
     onOpen(ui) {
       ui.dialog.classList.add('dialog--wide');
-      otp = createOtpInput({ label: '6-digit code from the new entry', describedBy: 'pa-scan-lead', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
+      otp = createOtpInput({ label: 'admin.profile.newEntryCode', describedBy: 'pa-scan-lead', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
       otpSlot.appendChild(otp.element);
     },
     async onSubmit(ui) {
@@ -506,9 +511,9 @@ function signinsCard(me) {
   page.els.signins = slot;
   const button = h('button', { class: 'btn', type: 'button', 'aria-describedby': 'pa-logoutall-note', onClick: async () => {
     const ok = await confirmDialog({
-      title: 'Log out everywhere?',
-      body: 'Signs out every admin session, this one too. You will need your password and an authenticator code to sign in again.',
-      confirmLabel: 'Log out everywhere'
+      title: t('admin.profile.logoutAllTitle'),
+      body: t('admin.profile.logoutAllText'),
+      confirmLabel: t('admin.profile.logoutAll')
     });
     if (!ok) return;
     try {
@@ -518,9 +523,9 @@ function signinsCard(me) {
       return;
     }
     page.deps.onLoggedOutAll();
-  } }, 'Log out everywhere');
-  return card('pa-signins', 'Recent sign-ins', slot, status,
-    h('div', { class: 'pf-actions' }, button, h('span', { class: 'muted small', id: 'pa-logoutall-note' }, 'Signs out every device, this one too.')));
+  }, i18n: 'admin.profile.logoutAll' });
+  return card('pa-signins', 'admin.profile.signins', slot, status,
+    h('div', { class: 'pf-actions' }, button, h('span', { class: 'muted small', id: 'pa-logoutall-note', i18n: 'admin.profile.logoutAllNote' })));
 }
 
 /**
@@ -537,15 +542,20 @@ export async function showAdminProfile(deps) {
   } catch (err) {
     if (err && err.error === 'signed_out') return;
     const status = h('div', { class: 'status-region' });
-    replaceChildren(deps.root, h('div', { class: 'card' }, h('h1', { id: 'profile-title', tabindex: '-1' }, 'Profile'), status));
+    replaceChildren(deps.root, h('div', { class: 'card' }, h('h1', { id: 'profile-title', tabindex: '-1', i18n: 'admin.profile.title' }), status));
     showAdminError(status, err);
     return;
   }
   page.me = me;
   replaceChildren(deps.root, h('div', { class: 'profile profile--admin' },
-    h('h1', { id: 'profile-title', class: 'pf-title', tabindex: '-1' }, 'Profile'),
+    h('h1', { id: 'profile-title', class: 'pf-title', tabindex: '-1', i18n: 'admin.profile.title' }),
     h('div', { class: 'pf-grid' },
       h('div', { class: 'pf-col' }, profileCard(me), passwordCard(me)),
       h('div', { class: 'pf-col' }, authenticatorCard(), signinsCard(me)))));
   paintFacts();
 }
+
+// Counts, dates and the sign-in list are worded again after a language change.
+onLangChange(() => {
+  if (page.me && page.deps && page.deps.root.isConnected) paintFacts();
+});

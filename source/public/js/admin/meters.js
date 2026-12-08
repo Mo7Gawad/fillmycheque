@@ -4,6 +4,7 @@
  */
 
 import { h, replaceChildren } from '../lib/dom.js';
+import { t } from '../lib/i18n.js';
 import { LIMITS } from '../shared/limits.js';
 import { showAdminError } from './messages.js';
 import { call } from './state.js';
@@ -36,33 +37,35 @@ export function meterState(used, limit) {
 /**
  * Builds the two meters' content from GET /api/admin/usage.
  * @param {{ emailsToday: number|null, emailLimit: number, blobWritesApprox: number, blobWriteLimit: number }} usage
- * @returns {Array<{ key: string, label: string, value: string, note: string, level: string, ratio: number, used: number|null, limit: number }>}
+ * @returns {Array<{ key: string, label: string, value: string, fraction: string, note: string, level: string, ratio: number, used: number|null, limit: number }>}
  */
 export function meterModels(usage) {
   const emailLimit = Number(usage.emailLimit) || 100;
   const writeLimit = Number(usage.blobWriteLimit) || LIMITS.blobWriteLimit;
   const emails = Number.isFinite(usage.emailsToday) ? usage.emailsToday : null;
   const writes = Number.isFinite(usage.blobWritesApprox) ? usage.blobWritesApprox : null;
+  const fraction = (used, limit) => t('admin.meters.ofLimit', { used: used === null ? t('admin.meters.unknown') : formatCount(used), limit: formatCount(limit) });
   return [
     {
       key: 'emails',
-      label: 'Emails today',
+      label: t('admin.meters.emails'),
       used: emails,
       limit: emailLimit,
-      value: emails === null ? 'unknown / ' + formatCount(emailLimit) : formatCount(emails) + ' / ' + formatCount(emailLimit),
+      value: fraction(emails, emailLimit),
+      fraction: fraction(emails, emailLimit),
       note: emails === null
-        ? "The mail relay didn't answer, so today's count is unknown."
-        : 'At ' + formatCount(emailLimit) + ', emails stop until tomorrow. The last ' + LIMITS.gmailReserve +
-          ' are kept for users\' sign-in codes.',
+        ? t('admin.meters.emailsUnknown')
+        : t('admin.meters.emailsNote', { limit: formatCount(emailLimit), reserve: LIMITS.gmailReserve }),
       ...meterState(emails, emailLimit)
     },
     {
       key: 'writes',
-      label: 'Blob writes this month',
+      label: t('admin.meters.writes'),
       used: writes,
       limit: writeLimit,
-      value: (writes === null ? 'unknown' : formatCount(writes)) + ' / ' + formatCount(writeLimit) + ' (approx.)',
-      note: 'At ' + formatCount(writeLimit) + ', saving pauses until next month (no bill). Printing still works.',
+      value: t('admin.meters.ofLimitApprox', { used: writes === null ? t('admin.meters.unknown') : formatCount(writes), limit: formatCount(writeLimit) }),
+      fraction: fraction(writes, writeLimit),
+      note: t('admin.meters.writesNote', { limit: formatCount(writeLimit) }),
       ...meterState(writes, writeLimit)
     }
   ];
@@ -75,14 +78,21 @@ export function meterModels(usage) {
  * @returns {Array<string|{ text: string, hidden?: boolean, srOnly?: boolean }>} hidden parts are decorative, srOnly parts are for screen readers
  */
 export function meterValueText(m) {
-  if (m.level === 'full') return [{ text: '✕ ', hidden: true }, m.value, ' · Limit reached'];
-  if (m.level === 'warn') return [{ text: '⚠ ', hidden: true }, m.value, { text: ' (over 80%)', srOnly: true }];
+  if (m.level === 'full') return [{ text: '✕ ', hidden: true }, m.value, ' · ' + t('admin.meters.full')];
+  if (m.level === 'warn') return [{ text: '⚠ ', hidden: true }, m.value, { text: ' ' + t('admin.meters.over'), srOnly: true }];
   return [m.value];
 }
 
+// "21 / 2,000" reads left to right in every language, like the other counters.
+function fractionParts(text, fraction) {
+  const at = fraction ? text.indexOf(fraction) : -1;
+  if (at < 0) return [text];
+  return [text.slice(0, at), h('bdi', { dir: 'ltr' }, fraction), text.slice(at + fraction.length)].filter((p) => p !== '');
+}
+
 function meterValueParts(m) {
-  return meterValueText(m).map((p) => {
-    if (typeof p === 'string') return p;
+  return meterValueText(m).flatMap((p) => {
+    if (typeof p === 'string') return p === m.value ? fractionParts(p, m.fraction) : p;
     return p.srOnly ? h('span', { class: 'sr-only' }, p.text) : h('span', { 'aria-hidden': 'true' }, p.text);
   });
 }

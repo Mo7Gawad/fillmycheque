@@ -3,6 +3,8 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { t } from '../lib/i18n.js';
+
 /** localStorage key of the edited wording for the current amount. */
 export const CUSTOM_WORDS_KEY = 'fmc.customWords.v1';
 
@@ -154,7 +156,7 @@ export function createWordsEditor(els) {
     dirty();
     els.note.className = 'wnote' + (note ? ' warn' : '');
     els.note.textContent = note || (on
-      ? (a ? 'Type your wording, then click ✓ (or press Enter) to put it on the cheque.' : 'Enter a valid amount first.')
+      ? (a ? t('app.words.typeHint') : t('app.words.needAmount'))
       : '');
   }
 
@@ -170,7 +172,7 @@ export function createWordsEditor(els) {
       storage.setItem(CUSTOM_WORDS_KEY, JSON.stringify(custom));
     }
     els.onChange();
-    sync(active() ? 'Applied – the cheque now uses your wording.' : 'Back to the automatic wording.');
+    sync(active() ? t('app.words.applied') : t('app.words.automatic'));
     els.note.className = 'wnote';
     if (fromOk) els.input.focus();
   }
@@ -208,7 +210,7 @@ export function createWordsEditor(els) {
         forget();
         els.onChange();
         if (els.tick.checked) {
-          sync('Amount changed – the words went back to automatic. Edit again if needed.');
+          sync(t('app.words.reset'));
           return;
         }
       }

@@ -7,6 +7,7 @@ import { api } from '../lib/api.js';
 import { createCodeStep } from '../lib/code-step.js';
 import { holdButton, isHeld } from '../lib/countdown.js';
 import { qs } from '../lib/dom.js';
+import { t } from '../lib/i18n.js';
 import { createPasswordField } from '../lib/password-field.js';
 import { clearFieldError, clearStatus, markFieldError, showError, showStatus } from '../lib/status.js';
 import { looksLikeEmail } from '../lib/validate.js';
@@ -41,7 +42,7 @@ export function runPasswordFlow(options) {
 
   const newPassword = createPasswordField({
     id: 'new-password',
-    label: 'New password',
+    label: 'auth.newPassword',
     autocomplete: 'new-password',
     withRules: true,
     emailGetter: () => email,
@@ -49,7 +50,7 @@ export function runPasswordFlow(options) {
   });
   const confirmPassword = createPasswordField({
     id: 'confirm-password',
-    label: 'Confirm password',
+    label: 'auth.confirmPassword',
     autocomplete: 'new-password',
     matchWith: { value: () => newPassword.value() },
     onInput: () => updateSaveState()
@@ -112,7 +113,10 @@ export function runPasswordFlow(options) {
       email = typed.toLowerCase();
       // Echo back what was typed (never anything from the server) so a
       // mistyped address is easy to spot.
-      stepCode.querySelector('[data-role="sent-to"]').textContent = typed;
+      const sentTo = stepCode.querySelector('[data-role="sent-to"]');
+      // The typed address replaces the "this email" stand-in for good.
+      sentTo.removeAttribute('data-i18n');
+      sentTo.textContent = typed;
       clearStatus(emailStatus);
       show(stepCode);
       codeStep.start(answer);
@@ -142,7 +146,7 @@ export function runPasswordFlow(options) {
     }
     if (!confirmPassword.matches()) {
       markFieldError(confirmPassword.input,
-        showStatus(passwordStatus, 'error', "The two passwords don't match. Type the same password in both fields."));
+        showStatus(passwordStatus, 'error', t('auth.passwordsDiffer')));
       confirmPassword.focus();
       return;
     }

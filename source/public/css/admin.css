@@ -78,7 +78,7 @@
 .admin-nav {
   display: flex;
   gap: 4px;
-  margin-left: 8px;
+  margin-inline-start: 8px;
 }
 
 .admin-topbar .wordmark,
@@ -110,7 +110,7 @@
 }
 
 .admin-session {
-  margin-left: auto;
+  margin-inline-start: auto;
   font-size: 13px;
   color: var(--muted);
   white-space: nowrap;
@@ -319,7 +319,7 @@
 }
 
 .data-table th {
-  text-align: left;
+  text-align: start;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
@@ -422,7 +422,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: none;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -467,7 +467,7 @@
 }
 
 .support-pos th[scope="row"] {
-  text-align: left;
+  text-align: start;
   font-weight: 500;
   font-size: 13.5px;
 }
@@ -629,7 +629,7 @@
 /* ---------- Authenticator setup ---------- */
 .setup-steps {
   margin: 8px 0 12px;
-  padding-left: 22px;
+  padding-inline-start: 22px;
 }
 
 .setup-steps li + li {
@@ -681,7 +681,8 @@
   grid-template-columns: repeat(2, 1fr);
   gap: 6px 16px;
   margin: 12px 0;
-  padding: 12px 14px 12px 34px;
+  padding-block: 12px;
+  padding-inline: 34px 14px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius-sm);
 }
@@ -740,7 +741,9 @@
   .admin-nav {
     order: 3;
     width: 100%;
+    min-width: 0;
     margin: 0;
+    flex-wrap: wrap;
   }
 
   .admin-nav a {
@@ -750,7 +753,15 @@
   }
 
   #logout {
-    margin-left: auto;
+    margin-inline-start: auto;
+  }
+
+  .admin-topbar .lang-bar--top {
+    margin-inline-start: auto;
+  }
+
+  .admin-topbar .lang-bar--top ~ #logout {
+    margin-inline-start: 0;
   }
 
   /* Session time left gets its own line under the navigation. */
@@ -867,8 +878,8 @@
   .support-pos .input-num {
     width: 100%;
     min-width: 56px;
-    padding-left: 6px;
-    padding-right: 4px;
+    padding-inline-start: 6px;
+    padding-inline-end: 4px;
   }
 
   .support-nudge {
@@ -1022,7 +1033,7 @@
   min-height: var(--tap);
   padding: 0 14px;
   border: 0;
-  border-left: 1px solid var(--line);
+  border-inline-start: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -1030,7 +1041,7 @@
 }
 
 .seg__btn:first-child {
-  border-left: 0;
+  border-inline-start: 0;
 }
 
 .seg__btn[aria-checked="true"] {
@@ -1129,7 +1140,7 @@
 
 .insights {
   margin: 0;
-  padding-left: 20px;
+  padding-inline-start: 20px;
 }
 
 .insights li {
@@ -1342,7 +1353,7 @@
 }
 
 .data-table .num {
-  text-align: right;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1374,7 +1385,7 @@
   }
 
   .data-table .num {
-    text-align: left;
+    text-align: start;
   }
 }
 

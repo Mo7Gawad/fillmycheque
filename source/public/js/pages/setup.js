@@ -3,7 +3,10 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { runPasswordFlow } from './password-flow.js';
+
+await initPageLanguage();
 
 runPasswordFlow({
   flow: 'setup',

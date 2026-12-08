@@ -7,6 +7,7 @@ import { api } from './api.js';
 import { holdButton, releaseButton, startCountdown } from './countdown.js';
 import { h } from './dom.js';
 import { formatCountdown } from './format.js';
+import { t } from './i18n.js';
 import { createOtpInput } from './otp-input.js';
 import { clearStatus, showError, showStatus } from './status.js';
 
@@ -49,7 +50,6 @@ export function createCodeStep(options) {
   let resendWait = null;
 
   const otp = createOtpInput({
-    label: '6-digit code',
     describedBy: options.describedBy,
     onComplete: () => submit()
   });
@@ -65,9 +65,12 @@ export function createCodeStep(options) {
     releaseButton(newCodeBtn);
   }
 
+  let lastLeft = 0;
   function setTimerText(left) {
+    lastLeft = left;
     timerEl.classList.remove('is-expired');
-    timerEl.replaceChildren(h('span', { 'aria-hidden': 'true' }, '⏱ '), 'Code expires in ', h('b', null, formatCountdown(left)));
+    timerEl.replaceChildren(h('span', { 'aria-hidden': 'true' }, '⏱ '),
+      h('span', { i18n: 'auth.code.expiresIn' }, h('b', { 'data-slot': 'time', dir: 'ltr' }, formatCountdown(left))));
   }
 
   /** The code can no longer be used: offer the next action instead of Verify. */
@@ -79,7 +82,7 @@ export function createCodeStep(options) {
     // One clear next action: "Send a new code" or "Back to sign in".
     resendBtn.hidden = true;
     timerEl.classList.add('is-expired');
-    timerEl.textContent = kind === 'expired' ? 'Code expired.' : 'Code cancelled.';
+    timerEl.replaceChildren(h('span', { i18n: kind === 'expired' ? 'auth.code.expired' : 'auth.code.cancelled' }));
     if (kind === 'cancelled' && flow === 'signin') {
       // Sign-in needs the password again for a new code (design 11.3).
       newCodeBtn.hidden = true;
@@ -97,7 +100,7 @@ export function createCodeStep(options) {
     releaseButton(resendBtn);
     resendWait = startCountdown(seconds, (left) => {
       resendBtn.disabled = left > 0;
-      resendBtn.textContent = left > 0 ? 'Resend code in ' + formatCountdown(left) : 'Resend code';
+      resendBtn.textContent = left > 0 ? t('auth.code.resendIn', { time: formatCountdown(left) }) : t('auth.code.resend');
     });
   }
 
@@ -169,7 +172,7 @@ export function createCodeStep(options) {
     newCodeBtn.disabled = false;
     // start() sets the resend button to its new waiting state.
     start(answer);
-    showStatus(statusEl, 'ok', 'A new code is on its way. It can take a minute; check Spam too.');
+    showStatus(statusEl, 'ok', t('auth.code.newSent'));
     otp.focus();
   }
 
@@ -199,7 +202,7 @@ export function createCodeStep(options) {
       else {
         if (resendWait) resendWait.stop();
         resendWait = null;
-        resendBtn.textContent = 'Resend code';
+        resendBtn.textContent = t('auth.code.resend');
         holdButton(button || resendBtn, wait);
       }
     }

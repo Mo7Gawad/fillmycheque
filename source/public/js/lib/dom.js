@@ -3,10 +3,14 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { bindAttr, bindText } from './i18n.js';
+
 // Properties set directly on the element rather than as attributes.
 const BOOLEAN_PROPS = new Set(['hidden', 'disabled', 'required', 'checked', 'readOnly', 'multiple', 'selected', 'autofocus']);
 const DIRECT_PROPS = new Set(['value', 'htmlFor', 'tabIndex']);
 const ATTR_ALIASES = { className: 'class', for: 'for', readonly: 'readOnly' };
+// Translation bindings handled after the children are added (see i18n.js).
+const I18N_ATTRS = new Set(['i18n', 'i18nArgs', 'i18nAttr']);
 
 /**
  * Appends children to an element. Strings and numbers become text nodes,
@@ -59,6 +63,10 @@ function setAttr(el, rawName, value) {
  * `disabled`, `value`, and event handlers written `onClick`, `onInput` and
  * so on (added with addEventListener). Text children are added as text,
  * never parsed as HTML. `style` and inline `on...` strings are refused.
+ * `i18n` binds the text to a dictionary key (with `i18nArgs` as its
+ * params) and `i18nAttr` binds attributes, `{ 'aria-label': key }` or
+ * `{ title: [key, params] }`, so they follow a language change; children
+ * marked `data-slot` are placed at their placeholder.
  * @param {string} tag
  * @param {Record<string, unknown>|null} [attrs]
  * @param {...unknown} children
@@ -67,9 +75,18 @@ function setAttr(el, rawName, value) {
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
   if (attrs) {
-    for (const [name, value] of Object.entries(attrs)) setAttr(el, name, value);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (!I18N_ATTRS.has(name)) setAttr(el, name, value);
+    }
   }
   append(el, ...children);
+  if (attrs && attrs.i18n) bindText(el, attrs.i18n, attrs.i18nArgs);
+  if (attrs && attrs.i18nAttr) {
+    for (const [attr, spec] of Object.entries(attrs.i18nAttr)) {
+      if (Array.isArray(spec)) bindAttr(el, attr, spec[0], spec[1]);
+      else if (spec) bindAttr(el, attr, spec);
+    }
+  }
   return el;
 }
 

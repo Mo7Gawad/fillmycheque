@@ -5,16 +5,22 @@
 
 import { h, qs, qsa, replaceChildren } from '../lib/dom.js';
 import { formatDate } from '../lib/format.js';
+import { t } from '../lib/i18n.js';
 import { RANGES, buildModel, dayLabel, formatCount, insights, monthLabel } from './analytics-model.js';
 import { barList, columnChart } from './charts.js';
 import { showAdminError } from './messages.js';
 import { call } from './state.js';
 
 const RANGE_ORDER = ['days', 'weeks', 'months', 'all'];
-const RANGE_TEXT = { days: 'Days', weeks: 'Weeks', months: 'Months', all: 'All' };
+const RANGE_TEXT = { days: 'admin.an.seg.days', weeks: 'admin.an.seg.weeks', months: 'admin.an.seg.months', all: 'admin.an.seg.all' };
 
 function pctText(part, whole) {
-  return whole > 0 ? Math.round((part / whole) * 100) + '%' : '–';
+  return whole > 0 ? t('admin.an.pct', { n: Math.round((part / whole) * 100) }) : '–';
+}
+
+// "21 / 2,000" reads left to right in every language, like the other counters.
+function counter(params) {
+  return h('bdi', { dir: 'ltr' }, t('common.counter', params));
 }
 
 function tile(label, value, sub, delta) {
@@ -34,7 +40,7 @@ function section(...children) {
 function timeText(iso) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return formatDate(d) + ', ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  return t('time.dateTime', { date: formatDate(d), time: String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') });
 }
 
 /**
@@ -60,14 +66,18 @@ export function createAnalyticsView({ root }) {
   const content = h('div', { class: 'analytics-content' });
   const radios = RANGE_ORDER.map((key) => h('button', {
     type: 'button', role: 'radio', class: 'seg__btn', 'aria-checked': key === rangeKey ? 'true' : 'false',
-    tabindex: key === rangeKey ? '0' : '-1', dataset: { range: key }, onClick: () => choose(key)
-  }, RANGE_TEXT[key]));
-  const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Period' }, radios);
+    tabindex: key === rangeKey ? '0' : '-1', dataset: { range: key }, onClick: () => choose(key), i18n: RANGE_TEXT[key]
+  }));
+  const group = h('div', { class: 'seg', role: 'radiogroup', i18nAttr: { 'aria-label': 'admin.an.period' } }, radios);
   group.addEventListener('keydown', (e) => {
     const i = RANGE_ORDER.indexOf(rangeKey);
     let next = null;
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = RANGE_ORDER[(i + 1) % RANGE_ORDER.length];
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = RANGE_ORDER[(i + RANGE_ORDER.length - 1) % RANGE_ORDER.length];
+    // Right to left pages step the other way with the side arrows.
+    const rtl = document.documentElement.dir === 'rtl';
+    const fwd = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const back = rtl ? 'ArrowRight' : 'ArrowLeft';
+    if (e.key === fwd || e.key === 'ArrowDown') next = RANGE_ORDER[(i + 1) % RANGE_ORDER.length];
+    else if (e.key === back || e.key === 'ArrowUp') next = RANGE_ORDER[(i + RANGE_ORDER.length - 1) % RANGE_ORDER.length];
     if (!next) return;
     e.preventDefault();
     // Focus follows the selection only when it changed (not while loading).
@@ -77,18 +87,16 @@ export function createAnalyticsView({ root }) {
     includeAdmin = adminBox.checked;
     render();
   } });
-  const refreshBtn = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => load(true) }, 'Refresh');
+  const refreshBtn = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', onClick: () => load(true), i18n: 'admin.an.refresh' });
 
   function build() {
     replaceChildren(root,
       h('div', { class: 'card analytics-head' },
-        h('h1', { id: 'analytics-title', tabindex: '-1' }, 'Analytics'),
-        h('p', { class: 'muted small' }, 'How the service is used: prints, users, sign-ins, emails and storage. Counts only; ' +
-          'nothing typed on a cheque is ever stored. A print is counted when the print dialog opened from Print or Test print completes ' +
-          '(browsers cannot tell a printed page from a cancelled dialog).'),
+        h('h1', { id: 'analytics-title', tabindex: '-1', i18n: 'admin.an.title' }),
+        h('p', { class: 'muted small', i18n: 'admin.an.lead' }),
         h('div', { class: 'analytics-controls' },
           group,
-          h('label', { class: 'tick analytics-check', for: 'analytics-admin' }, adminBox, ' Include my own prints'),
+          h('label', { class: 'tick analytics-check', for: 'analytics-admin' }, adminBox, ' ', h('span', { i18n: 'admin.an.includeMine' })),
           refreshBtn),
         since,
         status),
@@ -129,7 +137,7 @@ export function createAnalyticsView({ root }) {
     loading = true;
     content.classList.add('is-loading');
     content.setAttribute('aria-busy', 'true');
-    if (!content.firstChild) replaceChildren(content, h('p', { class: 'muted' }, 'Loading analytics…'));
+    if (!content.firstChild) replaceChildren(content, h('p', { class: 'muted', i18n: 'admin.an.loading' }));
     refreshBtn.disabled = true;
     try {
       const [data, use] = await Promise.all([
@@ -164,128 +172,126 @@ export function createAnalyticsView({ root }) {
     if (!data) return;
     const model = buildModel(data, rangeKey, Date.parse(data.generatedAt) || Date.now());
     const limits = data.limits || {};
-    since.textContent = 'Data from ' + monthLabel(data.since) + ' · ' + model.range.label + ' · approx. · Updated ' +
-      timeText(data.generatedAt) + '. Days are UTC days.';
+    since.textContent = t('admin.an.since', { month: monthLabel(data.since), range: t(model.range.label), time: timeText(data.generatedAt) });
     // The width the charts get, so their text is drawn at its real size.
     lastWidth = content.clientWidth;
     const full = Math.max(300, (content.clientWidth || 900) - 34);
     const wideScreen = typeof window === 'undefined' || !window.matchMedia || !window.matchMedia('(max-width: 900px)').matches;
     const half = wideScreen ? Math.max(300, (full - 12) / 2 - 2) : full;
     const labels = model.current.map((b) => b.label);
-    const head = model.range.unit === 'day' ? 'Day' : model.range.unit === 'week' ? 'Week' : 'Month';
-    const vs = model.range.prevLabel ? ' vs ' + model.range.prevLabel : '';
+    const head = t(model.range.unit === 'day' ? 'admin.an.day' : model.range.unit === 'week' ? 'admin.an.week' : 'admin.an.monthHead');
+    const vs = (text) => (model.range.prevLabel ? t('admin.an.vs', { change: text, period: t(model.range.prevLabel) }) : text);
     const prints = model.prints.real + model.prints.test;
+    const c = formatCount;
 
     // ---------- Summary tiles ----------
     const emailsToday = usage && Number.isFinite(usage.emailsToday) ? usage.emailsToday : null;
     const tiles = h('div', { class: 'stat-tiles' },
-      tile('Prints', formatCount(prints), formatCount(model.prints.real) + ' real · ' + formatCount(model.prints.test) + ' test',
-        model.prints.change.text ? { dir: model.prints.change.dir, text: model.prints.change.text + vs } : null),
-      tile('Active users today', formatCount(model.activeUsers.today), formatCount(model.activeUsers.last30) + ' in the last 30 days'),
-      tile('New users', formatCount(model.newUsers.value), formatCount(model.totals.ap) + ' approved · ' + formatCount(model.totals.iv) + ' invited',
-        model.newUsers.change.text ? { dir: model.newUsers.change.dir, text: model.newUsers.change.text + vs } : null),
-      tile('Waiting requests', formatCount(data.directory ? data.directory.pending : 0), formatCount(data.directory ? data.directory.active : 0) + ' active accounts'),
-      tile('Inactive users', formatCount(model.inactive.length), 'No sign-in for ' + (limits.inactiveDays || 30) + '+ days, or never'),
-      tile('Emails today', emailsToday === null ? 'unknown' : formatCount(emailsToday) + ' / ' + formatCount(limits.emailDaily),
-        'Daily limit of the mail account; the last ' + formatCount(limits.emailReserve) + ' are kept for sign-in codes'),
-      tile('Storage writes this month', formatCount(model.storage.writes) + ' / ' + formatCount(limits.blobWrites),
-        'On pace for ' + formatCount(model.storage.projected) + ' (approx.)'),
-      tile('Storage reads this month', formatCount(model.storage.reads) + ' / ' + formatCount(limits.blobReads),
-        'On pace for ' + formatCount(model.storage.projectedReads) + ' (approx.)'));
+      tile(t('admin.an.tile.prints'), c(prints), t('admin.an.tile.printsSub', { real: c(model.prints.real), test: c(model.prints.test) }),
+        model.prints.change.text ? { dir: model.prints.change.dir, text: vs(model.prints.change.text) } : null),
+      tile(t('admin.an.tile.activeToday'), c(model.activeUsers.today), t('admin.an.tile.activeSub', { count: c(model.activeUsers.last30) })),
+      tile(t('admin.an.tile.newUsers'), c(model.newUsers.value), t('admin.an.tile.newUsersSub', { approved: c(model.totals.ap), invited: c(model.totals.iv) }),
+        model.newUsers.change.text ? { dir: model.newUsers.change.dir, text: vs(model.newUsers.change.text) } : null),
+      tile(t('admin.an.tile.waiting'), c(data.directory ? data.directory.pending : 0),
+        t('admin.an.tile.waitingSub', { count: c(data.directory ? data.directory.active : 0) })),
+      tile(t('admin.an.tile.inactive'), c(model.inactive.length), t('admin.an.tile.inactiveSub', { days: limits.inactiveDays || 30 })),
+      tile(t('admin.an.tile.emails'), emailsToday === null ? t('admin.an.unknown') : counter({ n: c(emailsToday), max: c(limits.emailDaily) }),
+        t('admin.an.tile.emailsSub', { count: c(limits.emailReserve) })),
+      tile(t('admin.an.tile.writes'), counter({ n: c(model.storage.writes), max: c(limits.blobWrites) }),
+        t('admin.an.tile.pace', { count: c(model.storage.projected) })),
+      tile(t('admin.an.tile.reads'), counter({ n: c(model.storage.reads), max: c(limits.blobReads) }),
+        t('admin.an.tile.pace', { count: c(model.storage.projectedReads) })));
 
     // ---------- Charts ----------
     const printSeries = [
-      { name: 'Real prints', cls: 's-1', values: model.current.map((b) => b.pr) },
-      { name: 'Test prints', cls: 's-2', values: model.current.map((b) => b.pt) }
+      { name: t('admin.an.s.realPrints'), cls: 's-1', values: model.current.map((b) => b.pr) },
+      { name: t('admin.an.s.testPrints'), cls: 's-2', values: model.current.map((b) => b.pt) }
     ];
-    if (includeAdmin) printSeries.push({ name: 'My prints', cls: 's-3', values: model.current.map((b) => b.ar + b.at) });
+    if (includeAdmin) printSeries.push({ name: t('admin.an.s.myPrints'), cls: 's-3', values: model.current.map((b) => b.ar + b.at) });
     const printsChart = columnChart({
-      title: 'Prints over time',
-      summary: formatCount(prints) + ' prints by users in ' + model.range.label.toLowerCase() + ', ' + pctText(model.prints.test, prints) +
-        ' of them test prints' + (includeAdmin ? '; your own prints are shown separately.' : '.'),
+      title: t('admin.an.c.prints'),
+      summary: t(includeAdmin ? 'admin.an.c.printsSumMine' : 'admin.an.c.printsSum',
+        { count: c(prints), range: t(model.range.inLabel), pct: pctText(model.prints.test, prints) }),
       labels, categoryHead: head, series: printSeries, stacked: true, width: full,
-      note: includeAdmin ? 'Your own prints (from My cheques) are counted apart from users and shown as a separate part.' : null
+      note: includeAdmin ? t('admin.an.c.printsNote') : null
     });
 
-    const activeName = model.range.unit === 'day' ? 'Active users' : model.range.unit === 'week' ? 'Active users (busiest day)' : 'Active users in the month';
+    const activeName = t(model.range.unit === 'day' ? 'admin.an.s.active' : model.range.unit === 'week' ? 'admin.an.s.activeWeek' : 'admin.an.s.activeMonth');
     const activeChart = columnChart({
-      title: 'Active users',
-      summary: 'Users who signed in or used the app: ' + formatCount(model.activeUsers.today) + ' today, ' +
-        formatCount(model.activeUsers.last7) + ' in the last 7 days and ' + formatCount(model.activeUsers.last30) + ' in the last 30 days.',
+      title: t('admin.an.c.active'),
+      summary: t('admin.an.c.activeSum', { today: c(model.activeUsers.today), last7: c(model.activeUsers.last7), last30: c(model.activeUsers.last30) }),
       labels, categoryHead: head, width: half,
       series: [{ name: activeName, cls: 's-1', values: model.current.map((b) => b.au) }]
     });
 
-    const t = model.totals;
+    const tot = model.totals;
     const funnel = barList({
-      title: 'Access requests and accounts',
-      summary: formatCount(t.rq) + ' access requests, ' + formatCount(t.ap) + ' approved, ' + formatCount(t.iv) + ' invited, ' +
-        formatCount(t.rj) + ' rejected, ' + formatCount(t.rm + t.dl) + ' accounts removed in this period.',
+      title: t('admin.an.c.funnel'),
+      summary: t('admin.an.c.funnelSum', { requests: c(tot.rq), approved: c(tot.ap), invited: c(tot.iv), rejected: c(tot.rj), removed: c(tot.rm + tot.dl) }),
       items: [
-        { label: 'Access requests', value: t.rq },
-        { label: 'Approved', value: t.ap },
-        { label: 'Invited', value: t.iv },
-        { label: 'Rejected', value: t.rj },
-        { label: 'Removed by you', value: t.rm },
-        { label: 'Deleted by owner', value: t.dl }
+        { label: t('admin.an.s.requests'), value: tot.rq },
+        { label: t('admin.an.s.approved'), value: tot.ap },
+        { label: t('admin.an.s.invited'), value: tot.iv },
+        { label: t('admin.an.s.rejected'), value: tot.rj },
+        { label: t('admin.an.s.removed'), value: tot.rm },
+        { label: t('admin.an.s.deleted'), value: tot.dl }
       ],
       width: half
     });
     const funnelTime = columnChart({
-      title: 'New users over time',
-      summary: formatCount(t.ap + t.iv) + ' new accounts (approved or invited) and ' + formatCount(t.rq) + ' requests in this period.',
+      title: t('admin.an.c.newUsers'),
+      summary: t('admin.an.c.newUsersSum', { accounts: c(tot.ap + tot.iv), requests: c(tot.rq) }),
       labels, categoryHead: head, width: half,
       series: [
-        { name: 'Access requests', cls: 's-1', values: model.current.map((b) => b.rq) },
-        { name: 'New accounts', cls: 's-2', values: model.current.map((b) => b.ap + b.iv) }
+        { name: t('admin.an.s.requests'), cls: 's-1', values: model.current.map((b) => b.rq) },
+        { name: t('admin.an.s.newAccounts'), cls: 's-2', values: model.current.map((b) => b.ap + b.iv) }
       ]
     });
 
     const signins = columnChart({
-      title: 'Sign-ins',
-      summary: formatCount(t.si) + ' successful sign-ins and ' + formatCount(t.sf) + ' failed attempts (' + pctText(t.sf, t.si + t.sf) +
-        '), with ' + formatCount(t.sl) + ' pauses or locks.',
+      title: t('admin.an.c.signins'),
+      summary: t('admin.an.c.signinsSum', { ok: c(tot.si), failed: c(tot.sf), pct: pctText(tot.sf, tot.si + tot.sf), locks: c(tot.sl) }),
       labels, categoryHead: head, stacked: true, width: half,
       series: [
-        { name: 'Successful', cls: 's-1', values: model.current.map((b) => b.si) },
-        { name: 'Failed', cls: 's-4', values: model.current.map((b) => b.sf) }
+        { name: t('admin.an.s.successful'), cls: 's-1', values: model.current.map((b) => b.si) },
+        { name: t('admin.an.s.failed'), cls: 's-4', values: model.current.map((b) => b.sf) }
       ],
-      lines: [{ name: 'Paused or locked', cls: 's-5', values: model.current.map((b) => b.sl) }],
-      note: 'Failed counts wrong passwords and codes, including attempts for unknown emails.'
+      lines: [{ name: t('admin.an.s.locked'), cls: 's-5', values: model.current.map((b) => b.sl) }],
+      note: t('admin.an.c.signinsNote')
     });
 
     const daily = model.range.unit === 'day';
     const emails = columnChart({
-      title: 'Emails sent',
-      summary: formatCount(t.ms) + ' emails sent by the app in this period' +
-        (model.emailsPeak && model.emailsPeak.ms ? ', most on ' + model.emailsPeak.label + ' (' + formatCount(model.emailsPeak.ms) + ').' : '.'),
+      title: t('admin.an.c.emails'),
+      summary: model.emailsPeak && model.emailsPeak.ms
+        ? t('admin.an.c.emailsSumPeak', { count: c(tot.ms), day: model.emailsPeak.label, peak: c(model.emailsPeak.ms) })
+        : t('admin.an.c.emailsSum', { count: c(tot.ms) }),
       labels, categoryHead: head, width: half,
-      series: [{ name: 'Emails sent', cls: 's-1', values: model.current.map((b) => b.ms) }],
+      series: [{ name: t('admin.an.c.emails'), cls: 's-1', values: model.current.map((b) => b.ms) }],
       refs: daily ? [
-        { name: 'Daily limit', cls: 'ref-limit', value: limits.emailDaily },
-        { name: 'Reserve for sign-in codes from', cls: 'ref-soft', value: (limits.emailDaily || 0) - (limits.emailReserve || 0) }
+        { name: t('admin.an.s.dailyLimit'), cls: 'ref-limit', value: limits.emailDaily },
+        { name: t('admin.an.s.reserve'), cls: 'ref-soft', value: (limits.emailDaily || 0) - (limits.emailReserve || 0) }
       ] : [],
-      note: daily ? null : 'The limit is per day (' + formatCount(limits.emailDaily) + '); choose Days to compare each day with it.'
+      note: daily ? null : t('admin.an.c.emailsNote', { limit: c(limits.emailDaily) })
     });
 
     const monthsShown = model.months.slice(-12);
     const writesChart = columnChart({
-      title: 'Storage writes per month',
-      summary: formatCount(model.storage.writes) + ' writes so far this month of the ' + formatCount(limits.blobWrites) +
-        ' free each month; saving templates pauses at ' + pctText(limits.contentShare || 0.7, 1) + '.',
-      labels: monthsShown.map((m) => m.label), categoryHead: 'Month', width: half,
-      series: [{ name: 'Writes', cls: 's-1', values: monthsShown.map((m) => m.writes) }],
+      title: t('admin.an.c.writes'),
+      summary: t('admin.an.c.writesSum', { count: c(model.storage.writes), limit: c(limits.blobWrites), pause: pctText(limits.contentShare || 0.7, 1) }),
+      labels: monthsShown.map((m) => m.label), categoryHead: t('admin.an.monthHead'), width: half,
+      series: [{ name: t('admin.an.s.writes'), cls: 's-1', values: monthsShown.map((m) => m.writes) }],
       refs: [
-        { name: 'Free limit', cls: 'ref-limit', value: limits.blobWrites },
-        { name: 'Saving pauses at', cls: 'ref-soft', value: Math.round((limits.blobWrites || 0) * (limits.contentShare || 0.7)) }
+        { name: t('admin.an.s.freeLimit'), cls: 'ref-limit', value: limits.blobWrites },
+        { name: t('admin.an.s.pausesAt'), cls: 'ref-soft', value: Math.round((limits.blobWrites || 0) * (limits.contentShare || 0.7)) }
       ]
     });
     const readsChart = columnChart({
-      title: 'Storage reads per month',
-      summary: formatCount(model.storage.reads) + ' reads so far this month of the ' + formatCount(limits.blobReads) + ' free each month.',
-      labels: monthsShown.map((m) => m.label), categoryHead: 'Month', width: half,
-      series: [{ name: 'Reads', cls: 's-1', values: monthsShown.map((m) => m.reads) }],
-      refs: [{ name: 'Free limit', cls: 'ref-limit', value: limits.blobReads }]
+      title: t('admin.an.c.reads'),
+      summary: t('admin.an.c.readsSum', { count: c(model.storage.reads), limit: c(limits.blobReads) }),
+      labels: monthsShown.map((m) => m.label), categoryHead: t('admin.an.monthHead'), width: half,
+      series: [{ name: t('admin.an.s.reads'), cls: 's-1', values: monthsShown.map((m) => m.reads) }],
+      refs: [{ name: t('admin.an.s.freeLimit'), cls: 'ref-limit', value: limits.blobReads }]
     });
     const dim = model.storage.daysInMonth;
     const cumLabels = [];
@@ -300,51 +306,55 @@ export function createAnalyticsView({ root }) {
       projValues.push(d < todayIndex ? null : Math.round(lastValue + ((model.storage.projected - lastValue) * (d - todayIndex)) / Math.max(1, dim - 1 - todayIndex)));
     }
     const pace = columnChart({
-      title: 'Storage writes this month',
-      summary: 'Writes add up to ' + formatCount(lastValue) + ' so far and are on pace for ' + formatCount(model.storage.projected) +
-        ' by the end of the month, against a free limit of ' + formatCount(limits.blobWrites) + '.',
-      labels: cumLabels, categoryHead: 'Day', width: half,
+      title: t('admin.an.c.pace'),
+      summary: t('admin.an.c.paceSum', { count: c(lastValue), projected: c(model.storage.projected), limit: c(limits.blobWrites) }),
+      labels: cumLabels, categoryHead: t('admin.an.day'), width: half,
       lines: [
-        { name: 'Writes so far', cls: 's-1', values: cumValues },
-        { name: 'On pace for', cls: 's-3 line-dashed', values: projValues }
+        { name: t('admin.an.s.writesSoFar'), cls: 's-1', values: cumValues },
+        { name: t('admin.an.s.onPace'), cls: 's-3 line-dashed', values: projValues }
       ],
-      refs: [{ name: 'Free limit', cls: 'ref-limit', value: limits.blobWrites }],
-      hint: 'Point at a day, or focus the chart and use the arrow keys, to read its values.'
+      refs: [{ name: t('admin.an.s.freeLimit'), cls: 'ref-limit', value: limits.blobWrites }],
+      hint: t('admin.an.c.paceHint')
     });
 
     // ---------- Tables ----------
     const top = model.top;
+    const col = (key) => t('admin.an.col.' + key);
     const topTable = top.length
       ? h('div', { class: 'table-wrap' }, h('table', { class: 'data-table' },
-        h('caption', { class: 'sr-only' }, 'Top users by prints'),
-        h('thead', null, h('tr', null, ['Name', 'Email', 'Real', 'Test', 'Test share', 'Last print'].map((c, i) =>
-          h('th', { scope: 'col', class: i >= 2 && i <= 4 ? 'num' : null }, c)))),
+        h('caption', { class: 'sr-only', i18n: 'admin.an.topTitle' }),
+        h('thead', null, h('tr', null, ['name', 'email', 'real', 'test', 'share', 'lastPrint'].map((key, i) =>
+          h('th', { scope: 'col', class: i >= 2 && i <= 4 ? 'num' : null }, col(key))))),
         h('tbody', null, top.map((p) => h('tr', null,
-          h('th', { scope: 'row' }, p.name),
-          h('td', { dataset: { label: 'Email' }, class: 'cell-email' }, p.email),
-          h('td', { class: 'num', dataset: { label: 'Real' } }, formatCount(p.prints.real)),
-          h('td', { class: 'num', dataset: { label: 'Test' } }, formatCount(p.prints.test)),
-          h('td', { class: 'num', dataset: { label: 'Test share' } }, pctText(p.prints.test, p.prints.real + p.prints.test)),
-          h('td', { dataset: { label: 'Last print' } }, p.lastPrintDay ? dayLabel(p.lastPrintDay) : '–'))))))
-      : h('p', { class: 'muted' }, 'No prints counted for current users in the months shown.');
+          h('th', { scope: 'row' }, h('bdi', null, p.name)),
+          h('td', { dataset: { label: col('email') }, class: 'cell-email', dir: 'ltr' }, p.email),
+          h('td', { class: 'num', dataset: { label: col('real') } }, c(p.prints.real)),
+          h('td', { class: 'num', dataset: { label: col('test') } }, c(p.prints.test)),
+          h('td', { class: 'num', dataset: { label: col('share') } }, pctText(p.prints.test, p.prints.real + p.prints.test)),
+          h('td', { dataset: { label: col('lastPrint') } }, p.lastPrintDay ? dayLabel(p.lastPrintDay) : '–'))))))
+      : h('p', { class: 'muted', i18n: 'admin.an.noTop' });
     const removed = data.removed || { real: 0, test: 0, entries: 0 };
 
     const inactiveTable = model.inactive.length
       ? h('div', { class: 'table-wrap' }, h('table', { class: 'data-table' },
-        h('caption', { class: 'sr-only' }, 'Inactive users'),
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Name'), h('th', { scope: 'col' }, 'Email'),
-          h('th', { scope: 'col' }, 'Last sign-in'))),
+        h('caption', { class: 'sr-only', i18n: 'admin.an.inactiveTitle' }),
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, col('name')), h('th', { scope: 'col' }, col('email')),
+          h('th', { scope: 'col' }, col('lastSignin')))),
         h('tbody', null, model.inactive.map((i) => h('tr', null,
-          h('th', { scope: 'row' }, i.person.name),
-          h('td', { dataset: { label: 'Email' }, class: 'cell-email' }, i.person.email),
-          h('td', { dataset: { label: 'Last sign-in' } }, i.never ? 'Never signed in' : i.daysAgo + ' days ago'))))))
-      : h('p', { class: 'muted' }, 'Every active user signed in within the last ' + (limits.inactiveDays || 30) + ' days.');
+          h('th', { scope: 'row' }, h('bdi', null, i.person.name)),
+          h('td', { dataset: { label: col('email') }, class: 'cell-email', dir: 'ltr' }, i.person.email),
+          h('td', { dataset: { label: col('lastSignin') } }, i.never ? t('admin.an.neverSignedIn') : t('admin.an.daysAgo', { count: i.daysAgo })))))))
+      : h('p', { class: 'muted' }, t('admin.an.allActive', { days: limits.inactiveDays || 30 }));
 
     const histogram = barList({
-      title: 'Templates per user',
-      summary: 'How many active users have how many templates.',
-      items: model.histogram.map((g) => ({ label: g.label + (g.label === '1' ? ' template' : ' templates'), value: g.value })),
-      categoryHead: 'Templates', valueHead: 'Users', cls: 's-1', width: full
+      title: t('admin.an.c.hist'),
+      summary: t('admin.an.c.histSum'),
+      items: model.histogram.map((g) => ({
+        label: g.max === Infinity ? t('admin.an.hist.more', { count: g.min }) : /^\d+$/.test(g.label)
+          ? t('admin.an.hist.templates', { count: Number(g.label) }) : t('admin.an.hist.range', { range: g.label }),
+        value: g.value
+      })),
+      categoryHead: t('admin.an.col.templates'), valueHead: t('admin.an.col.users'), cls: 's-1', width: full
     });
 
     const findings = insights(model, data);
@@ -356,8 +366,8 @@ export function createAnalyticsView({ root }) {
 
     replaceChildren(content,
       tiles,
-      section(h('h2', null, 'Insights'),
-        findings.length ? h('ul', { class: 'insights' }, findings.map((f) => h('li', null, f))) : h('p', { class: 'muted' }, 'Nothing stands out yet.')),
+      section(h('h2', { i18n: 'admin.an.insights' }),
+        findings.length ? h('ul', { class: 'insights' }, findings.map((f) => h('li', null, f))) : h('p', { class: 'muted', i18n: 'admin.an.nothing' })),
       h('div', { class: 'analytics-grid' },
         section(printsChart),
         section(activeChart),
@@ -368,13 +378,12 @@ export function createAnalyticsView({ root }) {
         section(pace),
         section(writesChart),
         section(readsChart)),
-      section(h('h2', null, 'Top users by prints'),
-        h('p', { class: 'muted small' }, 'Since ' + monthLabel(data.since) + '. ' +
-          (removed.real + removed.test > 0 ? 'Removed accounts: ' + formatCount(removed.real) + ' real and ' + formatCount(removed.test) +
-            ' test prints, kept in the totals without names.' : '')),
+      section(h('h2', { i18n: 'admin.an.topTitle' }),
+        h('p', { class: 'muted small' }, t('admin.an.topSince', { month: monthLabel(data.since) }) +
+          (removed.real + removed.test > 0 ? ' ' + t('admin.an.topRemoved', { real: c(removed.real), test: c(removed.test) }) : '')),
         topTable),
-      section(h('h2', null, 'Inactive users'), inactiveTable,
-        model.inactive.length ? h('p', { class: 'muted small' }, h('a', { href: '#users' }, 'Manage accounts in Users')) : null),
+      section(h('h2', { i18n: 'admin.an.inactiveTitle' }), inactiveTable,
+        model.inactive.length ? h('p', { class: 'muted small' }, h('a', { href: '#users', i18n: 'admin.an.manage' })) : null),
       section(histogram));
 
     const tables = qsa('details.chart__table', content);

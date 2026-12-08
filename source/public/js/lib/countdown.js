@@ -4,6 +4,7 @@
  */
 
 import { formatCountdown, formatDuration } from './format.js';
+import { t } from './i18n.js';
 
 // Buttons currently held, with the function that releases each.
 const held = new WeakMap();
@@ -15,7 +16,7 @@ const held = new WeakMap();
  * @returns {string}
  */
 export function waitLabel(seconds) {
-  return seconds >= 3600 ? 'in ' + formatDuration(seconds) : 'in ' + formatCountdown(seconds);
+  return t('fmt.in', { time: seconds >= 3600 ? formatDuration(seconds) : formatCountdown(seconds) });
 }
 
 /**
@@ -65,7 +66,7 @@ export function holdButton(button, seconds, labelFor) {
   releaseButton(button);
   if (!(Number(seconds) > 0)) return () => {};
   const original = button.textContent;
-  const format = labelFor || ((left) => original + ' (' + waitLabel(left) + ')');
+  const format = labelFor || ((left) => t('common.heldButton', { label: original, wait: waitLabel(left) }));
   button.disabled = true;
   let released = false;
   const release = () => {

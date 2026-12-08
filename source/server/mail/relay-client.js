@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { DEFAULT_LANG, isLang } from '../../public/js/shared/langs.js';
 import { newId } from '../crypto/ids.js';
 import { hmacHex } from '../crypto/mac.js';
 import { isValidMail } from './templates.js';
@@ -34,7 +35,7 @@ export function signRelayRequest(secret, payload) {
 /**
  * Creates the relay client.
  * @param {{ url: string, secret: string, clock: { now(): number }, fetchImpl?: typeof fetch, timeoutMs?: number }} options
- * @returns {{ send(template: string, to: string, data?: object): Promise<{ ok: true, remaining: number|null }>, quota(): Promise<{ ok: true, remaining: number|null }> }}
+ * @returns {{ send(template: string, to: string, data?: object, lang?: string): Promise<{ ok: true, remaining: number|null }>, quota(): Promise<{ ok: true, remaining: number|null }> }}
  */
 export function createRelayClient({ url, secret, clock, fetchImpl = globalThis.fetch, timeoutMs = TIMEOUT_MS }) {
   async function call(payload) {
@@ -67,15 +68,26 @@ export function createRelayClient({ url, secret, clock, fetchImpl = globalThis.f
   return {
     /**
      * Sends one templated email. The recipient and data are never logged.
+     * `lang` is sent only when it is not English, so an English email is
+     * the same request as before languages existed. A relay that refuses
+     * the language (an older Code.gs) gets one retry in English.
      * @param {string} template
      * @param {string} to
      * @param {object} [data]
+     * @param {string} [lang] recipient's language
      */
-    async send(template, to, data = {}) {
+    async send(template, to, data = {}, lang = DEFAULT_LANG) {
       if (!isValidMail(template, data) || typeof to !== 'string' || to.length > 254) {
         throw new TypeError('Invalid mail request');
       }
-      return call({ v: 1, ts: clock.now(), nonce: newId(), action: 'send', template, to, data });
+      const base = { v: 1, ts: clock.now(), nonce: newId(), action: 'send', template, to, data };
+      if (!isLang(lang) || lang === DEFAULT_LANG) return call(base);
+      try {
+        return await call({ ...base, lang });
+      } catch (err) {
+        if (!(err instanceof MailUnavailableError) || err.reason !== 'bad_request') throw err;
+        return call({ ...base, ts: clock.now(), nonce: newId() });
+      }
     },
 
     /** Asks the relay how many emails it can still send today. */

@@ -259,7 +259,7 @@ describe('static pages', () => {
       assert.match(html, /^<!DOCTYPE html>/, name);
       assert.match(html, /<html lang="en">/, name);
       assert.match(html, /<meta name="viewport"/, name);
-      assert.match(html, /<title>[^<]+fillmycheque<\/title>/, name);
+      assert.match(html, /<title data-i18n="title\.[a-zA-Z]+">[^<]+fillmycheque<\/title>/, name);
       assert.match(html, /<link rel="icon" href="\/assets\/icon\.svg"/, name);
       assert.match(html, /<link rel="stylesheet" href="\/css\/base\.css">/, name);
       assert.match(html, /<link rel="stylesheet" href="\/css\/auth\.css">/, name);

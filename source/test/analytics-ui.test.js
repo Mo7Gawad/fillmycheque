@@ -200,7 +200,7 @@ describe('analytics page static checks', () => {
 
   it('has the Analytics view and nav link', () => {
     assert.match(html, /<section id="view-analytics"/);
-    assert.match(html, /<a href="#analytics" data-nav="analytics">Analytics<\/a>/);
+    assert.match(html, /<a href="#analytics" data-nav="analytics" data-i18n="admin\.nav\.analytics">Analytics<\/a>/);
   });
 
   it('builds charts with DOM and SVG APIs only: no innerHTML, style attributes or network code', () => {

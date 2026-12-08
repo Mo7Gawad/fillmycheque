@@ -9,6 +9,7 @@ import { envelopeKeyId } from '../crypto/envelope.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { isId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
+import { mailLang } from '../mail/lang.js';
 import * as adminAccount from '../repo/admin-account.js';
 import { sweepMonth } from '../repo/analytics.js';
 import * as audit from '../repo/audit.js';
@@ -130,6 +131,16 @@ async function deleteIfUnchanged(ctx, pathname, etag) {
   }
 }
 
+/** The admin's language for the digest; English when it cannot be read. */
+async function adminLang(ctx) {
+  try {
+    const found = await adminAccount.get(ctx);
+    return found ? found.account.lang : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Step 1: one summary email to the admin when access requests are waiting.
  * Only counts are sent; never names, emails or notes.
@@ -150,7 +161,8 @@ async function sendDigest(ctx, dir, now) {
   }).length;
   const count = Math.min(pending.length, 1000);
   try {
-    await ctx.mail.send('admin_digest', ctx.config.adminEmail, { count, newCount: Math.min(newCount, count) });
+    await ctx.mail.send('admin_digest', ctx.config.adminEmail, { count, newCount: Math.min(newCount, count) },
+      mailLang(ctx, await adminLang(ctx)));
   } catch (err) {
     // Give the day back so the next run tries again.
     try {

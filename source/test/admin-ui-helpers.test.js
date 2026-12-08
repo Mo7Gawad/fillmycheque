@@ -120,7 +120,7 @@ describe('step-up', () => {
 
   it('shows the session time left like the design', () => {
     assert.equal(sessionLeftText((3 * 60 + 12) * 60000 + 5000), '3 h 12 min');
-    assert.equal(sessionLeftText(3 * 3600000), '3 h 00 min');
+    assert.equal(sessionLeftText(3 * 3600000), '3 h');
     assert.equal(sessionLeftText(8 * 60000), '8 min');
     assert.equal(sessionLeftText(20000), 'under a minute');
     assert.equal(sessionLeftText(-5), 'under a minute');
@@ -289,7 +289,7 @@ describe('admin pages', () => {
       assert.match(html, /^<!DOCTYPE html>/, name);
       assert.match(html, /<html lang="en">/, name);
       assert.match(html, /<meta name="viewport"/, name);
-      assert.match(html, /<title>[^<]+fillmycheque<\/title>/, name);
+      assert.match(html, /<title data-i18n="title\.[a-zA-Z]+">[^<]+fillmycheque<\/title>/, name);
       assert.match(html, /<link rel="stylesheet" href="\/css\/admin\.css">/, name);
       assert.equal([...html.matchAll(/<script\b/g)].length, 1, name);
       assert.match(html, /<script type="module" src="\/js\/(admin|pages)\/[a-z-]+\.js"><\/script>/, name);

@@ -4,41 +4,43 @@
  */
 
 import { h, qs, replaceChildren } from '../lib/dom.js';
+import { localDetail } from '../lib/detail-text.js';
 import { formatDate } from '../lib/format.js';
+import { t } from '../lib/i18n.js';
 import { showAdminError } from './messages.js';
 import { call } from './state.js';
 
 /**
- * Symbol and words for every audit action. Support actions carry the
- * "Support" tag so they stand out without relying on colour.
+ * Symbol and words (dictionary keys) for every audit action. Support
+ * actions carry the "Support" tag so they stand out without relying on colour.
  */
 export const ACTION_LABELS = Object.freeze({
-  'admin.setup': { symbol: '→', label: 'Admin account set up', group: 'Admin' },
-  'admin.signin': { symbol: '→', label: 'Admin sign-in', group: 'Admin' },
-  'admin.locked': { symbol: '⚠', label: 'Admin sign-in paused or locked', group: 'Admin' },
-  'admin.recovery_used': { symbol: '⚠', label: 'Recovery code used', group: 'Admin' },
-  'admin.recovery_regenerated': { symbol: '↻', label: 'New recovery codes', group: 'Admin' },
-  'admin.password_changed': { symbol: '→', label: 'Admin password changed', group: 'Admin' },
-  'admin.totp_replaced': { symbol: '↻', label: 'Authenticator replaced', group: 'Admin' },
-  'admin.logout_all': { symbol: '→', label: 'Admin logged out everywhere', group: 'Admin' },
-  'support.started': { symbol: '●', tag: 'Support', label: 'Started support mode', group: 'Support mode' },
-  'support.ended': { symbol: '●', tag: 'Support', label: 'Ended support mode', group: 'Support mode' },
-  'support.saved_new': { symbol: '●', tag: 'Support', label: 'Saved new version', group: 'Support mode' },
-  'support.overwrote': { symbol: '●', tag: 'Support', label: 'Overwrote template', group: 'Support mode' },
-  'support.viewed_template': { symbol: '●', tag: 'Support', label: 'Viewed template', group: 'Support mode' },
-  'support.viewed_photo': { symbol: '●', tag: 'Support', label: 'Viewed photo', group: 'Support mode' },
-  'support.replaced_photo': { symbol: '●', tag: 'Support', label: 'Replaced photo', group: 'Support mode' },
-  'user.approved': { symbol: '✓', label: 'Approved user', group: 'Users' },
-  'user.rejected': { symbol: '✕', label: 'Rejected request', group: 'Users' },
-  'user.invited': { symbol: '+', label: 'Invited user', group: 'Users' },
-  'user.blocked': { symbol: '✕', label: 'Blocked user', group: 'Users' },
-  'user.unblocked': { symbol: '✓', label: 'Unblocked user', group: 'Users' },
-  'user.removed': { symbol: '✕', label: 'Removed user', group: 'Users' },
-  'user.email_changed': { symbol: '✎', label: 'Changed user email', group: 'Users' },
-  'user.deleted_self': { symbol: '✕', label: 'User deleted their account', group: 'Users' },
-  'user.reverted_admin_change': { symbol: '↺', label: 'User reverted an admin change', group: 'Users' },
-  'system.purge': { symbol: 'ℹ', label: 'Daily clean-up', group: 'System' },
-  'system.digest': { symbol: 'ℹ', label: 'Daily digest sent', group: 'System' }
+  'admin.setup': { symbol: '→', label: 'admin.audit.a.adminSetup', group: 'admin.audit.group.admin' },
+  'admin.signin': { symbol: '→', label: 'admin.audit.a.adminSignin', group: 'admin.audit.group.admin' },
+  'admin.locked': { symbol: '⚠', label: 'admin.audit.a.adminLocked', group: 'admin.audit.group.admin' },
+  'admin.recovery_used': { symbol: '⚠', label: 'admin.audit.a.recoveryUsed', group: 'admin.audit.group.admin' },
+  'admin.recovery_regenerated': { symbol: '↻', label: 'admin.audit.a.recoveryNew', group: 'admin.audit.group.admin' },
+  'admin.password_changed': { symbol: '→', label: 'admin.audit.a.adminPassword', group: 'admin.audit.group.admin' },
+  'admin.totp_replaced': { symbol: '↻', label: 'admin.audit.a.totpReplaced', group: 'admin.audit.group.admin' },
+  'admin.logout_all': { symbol: '→', label: 'admin.audit.a.adminLogoutAll', group: 'admin.audit.group.admin' },
+  'support.started': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.supportStarted', group: 'admin.audit.group.support' },
+  'support.ended': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.supportEnded', group: 'admin.audit.group.support' },
+  'support.saved_new': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.savedNew', group: 'admin.audit.group.support' },
+  'support.overwrote': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.overwrote', group: 'admin.audit.group.support' },
+  'support.viewed_template': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.viewedTemplate', group: 'admin.audit.group.support' },
+  'support.viewed_photo': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.viewedPhoto', group: 'admin.audit.group.support' },
+  'support.replaced_photo': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.replacedPhoto', group: 'admin.audit.group.support' },
+  'user.approved': { symbol: '✓', label: 'admin.audit.a.approved', group: 'admin.audit.group.users' },
+  'user.rejected': { symbol: '✕', label: 'admin.audit.a.rejected', group: 'admin.audit.group.users' },
+  'user.invited': { symbol: '+', label: 'admin.audit.a.invited', group: 'admin.audit.group.users' },
+  'user.blocked': { symbol: '✕', label: 'admin.audit.a.blocked', group: 'admin.audit.group.users' },
+  'user.unblocked': { symbol: '✓', label: 'admin.audit.a.unblocked', group: 'admin.audit.group.users' },
+  'user.removed': { symbol: '✕', label: 'admin.audit.a.removed', group: 'admin.audit.group.users' },
+  'user.email_changed': { symbol: '✎', label: 'admin.audit.a.emailChanged', group: 'admin.audit.group.users' },
+  'user.deleted_self': { symbol: '✕', label: 'admin.audit.a.deletedSelf', group: 'admin.audit.group.users' },
+  'user.reverted_admin_change': { symbol: '↺', label: 'admin.audit.a.reverted', group: 'admin.audit.group.users' },
+  'system.purge': { symbol: 'ℹ', label: 'admin.audit.a.purge', group: 'admin.audit.group.system' },
+  'system.digest': { symbol: 'ℹ', label: 'admin.audit.a.digest', group: 'admin.audit.group.system' }
 });
 
 /** Choices of the date filter, in days. */
@@ -55,9 +57,10 @@ const PAGE_SIZE = 20;
 export function actionLabel(action) {
   const known = Object.prototype.hasOwnProperty.call(ACTION_LABELS, action) ? ACTION_LABELS[action] : null;
   if (!known) return { symbol: '•', tag: null, label: String(action || ''), text: '• ' + String(action || ''), kind: 'other' };
-  const tag = known.tag || null;
+  const tag = known.tag ? t(known.tag) : null;
+  const label = t(known.label);
   const kind = String(action).split('.')[0];
-  return { symbol: known.symbol, tag, label: known.label, text: known.symbol + ' ' + (tag ? tag + ' ' : '') + known.label, kind };
+  return { symbol: known.symbol, tag, label, text: known.symbol + ' ' + (tag ? tag + ' ' : '') + label, kind };
 }
 
 /**
@@ -70,7 +73,8 @@ export function actionLabel(action) {
 export function formatTime(iso, now = Date.now()) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return formatDate(date, now) + ' ' + String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  const time = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  return t('time.dayTime', { day: formatDate(date, now), time });
 }
 
 /**
@@ -80,8 +84,8 @@ export function formatTime(iso, now = Date.now()) {
  */
 export function detailText(event) {
   const parts = [];
-  if (event.detail) parts.push(event.detail);
-  if (event.note) parts.push('note “' + event.note + '”');
+  if (event.detail) parts.push(localDetail(event.detail));
+  if (event.note) parts.push(t('admin.audit.note', { note: event.note }));
   return parts.length ? parts.join(' · ') : '—';
 }
 
@@ -126,15 +130,24 @@ export function createAuditView(options) {
   const newerBtn = qs('#audit-newer', root);
   const olderBtn = qs('#audit-older', root);
 
-  // Action choices, grouped as in the labels.
-  const groups = new Map();
-  for (const [action, def] of Object.entries(ACTION_LABELS)) {
-    if (!groups.has(def.group)) groups.set(def.group, []);
-    groups.get(def.group).push(h('option', { value: action }, (def.tag ? def.tag + ': ' : '') + def.label));
+  // Action choices, grouped as in the labels (built again after a language change).
+  function fillChoices() {
+    const action = actionSel.value;
+    const days = daysSel.value || String(DEFAULT_DAYS);
+    const groups = new Map();
+    for (const [value, def] of Object.entries(ACTION_LABELS)) {
+      if (!groups.has(def.group)) groups.set(def.group, []);
+      const text = def.tag ? t('admin.audit.tagged', { tag: t(def.tag), label: t(def.label) }) : t(def.label);
+      groups.get(def.group).push(h('option', { value }, text));
+    }
+    replaceChildren(actionSel, h('option', { value: '', i18n: 'admin.audit.allActions' }),
+      [...groups.entries()].map(([group, opts]) => h('optgroup', { label: t(group) }, opts)));
+    replaceChildren(daysSel, DAY_CHOICES.map((d) => h('option', { value: String(d) },
+      d === 365 ? t('admin.audit.lastYear') : t('admin.audit.lastDays', { count: d }))));
+    actionSel.value = action;
+    daysSel.value = days;
   }
-  replaceChildren(actionSel, h('option', { value: '' }, 'All actions'),
-    [...groups.entries()].map(([label, opts]) => h('optgroup', { label }, opts)));
-  replaceChildren(daysSel, DAY_CHOICES.map((d) => h('option', { value: String(d), selected: d === DEFAULT_DAYS }, d === 365 ? 'Last year' : 'Last ' + d + ' days')));
+  fillChoices();
   daysSel.value = String(DEFAULT_DAYS);
 
   // cursors[i] is the cursor that loads page i (page 0 has none).
@@ -150,15 +163,16 @@ export function createAuditView(options) {
   function row(event) {
     const label = actionLabel(event.action);
     return h('tr', { class: 'audit-row audit-row--' + label.kind },
-      h('td', { dataset: { label: 'Time' } }, h('time', { datetime: event.at }, formatTime(event.at))),
-      h('td', { dataset: { label: 'Action' } },
+      h('td', { dataset: { label: t('admin.audit.time') } }, h('time', { datetime: event.at }, formatTime(event.at))),
+      h('td', { dataset: { label: t('admin.audit.action') } },
         h('span', { class: 'audit-action audit-action--' + label.kind },
-          h('span', { class: 'audit-action__symbol', 'aria-hidden': 'true' }, label.symbol + ' '),
+          // The arrow points the way the page reads.
+          h('span', { class: 'audit-action__symbol' + (label.symbol === '→' ? ' icon-dir' : ''), 'aria-hidden': 'true' }, label.symbol), ' ',
           label.tag ? h('span', { class: 'audit-action__tag' }, label.tag + ' ') : null,
           label.label)),
-      h('td', { dataset: { label: 'User' } }, h('span', { class: 'cell-email' }, event.userEmail || '—')),
-      h('td', { dataset: { label: 'Template' } }, event.templateName || '—'),
-      h('td', { dataset: { label: 'Details' } }, h('span', { class: 'cell-detail' }, detailText(event))));
+      h('td', { dataset: { label: t('admin.audit.user') } }, h('span', { class: 'cell-email', dir: 'ltr' }, event.userEmail || '—')),
+      h('td', { dataset: { label: t('admin.audit.template') } }, h('bdi', null, event.templateName || '—')),
+      h('td', { dataset: { label: t('admin.audit.details') } }, h('span', { class: 'cell-detail', dir: 'auto' }, detailText(event))));
   }
 
   async function load() {
@@ -174,12 +188,12 @@ export function createAuditView(options) {
       replaceChildren(statusEl);
       if (!items.length) {
         replaceChildren(body, h('tr', null, h('td', { colSpan: 5, class: 'muted empty' },
-          page === 0 ? 'No events match these filters.' : 'No older events.')));
+          t(page === 0 ? 'admin.audit.noEvents' : 'admin.audit.noOlder'))));
       } else {
         replaceChildren(body, items.map(row));
       }
       const first = page * PAGE_SIZE + 1;
-      pageText.textContent = items.length ? 'Showing ' + first + '–' + (first + items.length - 1) + ', newest first' : '';
+      pageText.textContent = items.length ? t('admin.audit.showing', { from: first, to: first + items.length - 1 }) : '';
       newerBtn.disabled = page === 0;
       olderBtn.disabled = !nextCursor;
     } catch (err) {
@@ -220,16 +234,17 @@ export function createAuditView(options) {
     const chosen = userSel.value;
     try {
       const users = await loadAllUsers();
-      replaceChildren(userSel, h('option', { value: '' }, 'All users'), users.map((u) => h('option', { value: u.id }, u.email)));
+      replaceChildren(userSel, h('option', { value: '', i18n: 'admin.audit.allUsers' }), users.map((u) => h('option', { value: u.id }, u.email)));
       // A user picked earlier who no longer exists falls back to all users.
       userSel.value = users.some((u) => u.id === chosen) ? chosen : '';
     } catch {
-      if (!userSel.options.length) replaceChildren(userSel, h('option', { value: '' }, 'All users'));
+      if (!userSel.options.length) replaceChildren(userSel, h('option', { value: '', i18n: 'admin.audit.allUsers' }));
     }
   }
 
   return {
     async show() {
+      fillChoices();
       await loadUsers();
       restart();
     }

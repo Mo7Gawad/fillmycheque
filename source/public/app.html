@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Print a cheque · fillmycheque</title>
+  <title data-i18n="title.app">Print a cheque · fillmycheque</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/auth.css">
@@ -17,29 +17,30 @@
   <script type="module" src="/js/app/main.js"></script>
 </head>
 <body class="app is-booting">
-  <a class="skip-link" href="#main">Skip to the cheque form</a>
+  <a class="skip-link" href="#main" data-i18n="app.skip">Skip to the cheque form</a>
 
   <header class="topbar">
     <div class="topbar__inner">
-      <a class="wordmark" href="/app" aria-label="fillmycheque, print a cheque">
+      <a class="wordmark" href="/app" aria-label="fillmycheque, print a cheque" data-i18n-attr="aria-label:app.wordmark">
         <img class="wordmark__icon" src="/assets/icon.svg" alt="" width="24" height="24">
         <span>fillmycheque</span>
       </a>
-      <span class="topbar__email only-wide" id="me-email"></span>
+      <span class="topbar__email only-wide" id="me-email" dir="ltr"></span>
+      <div class="lang-bar lang-bar--top" data-lang-switch></div>
       <div class="menu">
         <button class="btn btn-sm menu__button" id="menu-button" type="button" aria-haspopup="true" aria-expanded="false"
                 aria-controls="menu-list">
-          <span class="only-wide">Menu ▾</span><span class="only-narrow" aria-hidden="true">☰</span><span class="sr-only only-narrow">Menu</span>
+          <span class="only-wide" data-i18n="app.menu.open">Menu ▾</span><span class="only-narrow" aria-hidden="true">☰</span><span class="sr-only only-narrow" data-i18n="app.menu.label">Menu</span>
         </button>
         <div class="menu__list" id="menu-list" hidden>
-          <p class="menu__email only-narrow" id="me-email-narrow"></p>
-          <a class="menu__item" href="#main" id="menu-print">Print a cheque</a>
-          <a class="menu__item" href="#templates" id="menu-templates">My templates</a>
-          <a class="menu__item" href="#profile" id="menu-profile">Profile &amp; settings</a>
-          <a class="menu__item" href="#profile/activity" id="menu-activity">Admin activity
+          <p class="menu__email only-narrow" id="me-email-narrow" dir="ltr"></p>
+          <a class="menu__item" href="#main" id="menu-print" data-i18n="app.menu.print">Print a cheque</a>
+          <a class="menu__item" href="#templates" id="menu-templates" data-i18n="app.menu.templates">My templates</a>
+          <a class="menu__item" href="#profile" id="menu-profile" data-i18n="app.menu.profile">Profile &amp; settings</a>
+          <a class="menu__item" href="#profile/activity" id="menu-activity"><span data-i18n="app.profile.activityRow">Admin activity</span>
             <span class="badge badge--warn menu__badge" id="menu-activity-badge" hidden></span></a>
           <hr class="menu__sep">
-          <button class="menu__item" type="button" id="menu-logout">Log out</button>
+          <button class="menu__item" type="button" id="menu-logout" data-i18n="app.menu.logout">Log out</button>
         </div>
       </div>
     </div>
@@ -50,25 +51,25 @@
 
     <!-- ===================== Print a cheque ===================== -->
     <section id="view-main" class="view" aria-labelledby="main-title">
-      <h1 class="sr-only" id="main-title">Print a cheque</h1>
+      <h1 class="sr-only" id="main-title" data-i18n="app.menu.print">Print a cheque</h1>
 
       <!-- Template bar -->
-      <section class="card tplbar" aria-label="Template">
+      <section class="card tplbar" aria-label="Template" data-i18n-attr="aria-label:app.bar.label">
         <div id="tpl-loading" class="tplbar__loading" aria-busy="true">
-          <p class="muted tplbar__loading-text" role="status">Loading your templates…</p>
+          <p class="muted tplbar__loading-text" role="status" data-i18n="app.bar.loading">Loading your templates…</p>
           <div class="skeleton tplbar__skel-a"></div>
           <div class="skeleton tplbar__skel-b"></div>
         </div>
         <div id="tpl-empty" class="tplbar__empty" hidden>
-          <p>You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
-          <button class="btn btn-primary" id="tpl-start" type="button">Start from standard layout</button>
+          <p data-i18n="app.bar.empty">You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
+          <button class="btn btn-primary" id="tpl-start" type="button" data-i18n="app.bar.start">Start from standard layout</button>
         </div>
         <div id="tpl-error" class="tplbar__error" hidden>
           <div id="tpl-error-msg" class="status-region"></div>
-          <button class="btn btn-sm" id="tpl-retry" type="button">Try again</button>
+          <button class="btn btn-sm" id="tpl-retry" type="button" data-i18n="common.tryAgain">Try again</button>
         </div>
         <div id="tpl-main" class="tplbar__row" hidden>
-          <label class="tplbar__label" for="tpl-select">Template</label>
+          <label class="tplbar__label" for="tpl-select" data-i18n="app.bar.label">Template</label>
           <select class="input tplbar__select" id="tpl-select"></select>
           <span class="badge badge--warn tplbar__badge" id="tpl-badge" hidden></span>
           <span class="tplbar__saved" id="tpl-saved"></span>
@@ -77,92 +78,93 @@
       </section>
 
       <!-- Cheque details: stay on this device -->
-      <section class="card form-card" aria-label="Cheque details">
+      <section class="card form-card" aria-label="Cheque details" data-i18n-attr="aria-label:app.form.label">
         <div class="form">
           <div class="form__field">
-            <label class="label" for="date">Date</label>
-            <input class="input" id="date" type="date">
-            <label class="tick" for="printDate"><input type="checkbox" id="printDate" checked> Print the date</label>
+            <label class="label" for="date" data-i18n="app.form.date">Date</label>
+            <input class="input" id="date" type="date" dir="ltr">
+            <label class="tick" for="printDate"><input type="checkbox" id="printDate" checked> <span data-i18n="app.form.printDate">Print the date</span></label>
           </div>
           <div class="form__field">
-            <label class="label" for="payee">Beneficiary name</label>
-            <input class="input" id="payee" placeholder="Name exactly as it should appear" autocomplete="off" maxlength="200">
-            <label class="tick" for="printPayee"><input type="checkbox" id="printPayee" checked> Print the beneficiary name</label>
+            <label class="label" for="payee" data-i18n="app.form.payee">Beneficiary name</label>
+            <input class="input" id="payee" dir="auto" placeholder="Name exactly as it should appear" data-i18n-attr="placeholder:app.form.payeeHint" autocomplete="off" maxlength="200">
+            <label class="tick" for="printPayee"><input type="checkbox" id="printPayee" checked> <span data-i18n="app.form.printPayee">Print the beneficiary name</span></label>
           </div>
           <div class="form__field">
-            <label class="label" for="amount">Amount (AED)</label>
-            <input class="input" id="amount" inputmode="decimal" placeholder="e.g. 1500.50" autocomplete="off" maxlength="20">
-            <label class="tick" for="printAmount"><input type="checkbox" id="printAmount" checked> Print the amount</label>
+            <label class="label" for="amount" data-i18n="app.form.amount">Amount (AED)</label>
+            <input class="input" id="amount" dir="ltr" inputmode="decimal" placeholder="e.g. 1500.50" data-i18n-attr="placeholder:app.form.amountHint" autocomplete="off" maxlength="20">
+            <label class="tick" for="printAmount"><input type="checkbox" id="printAmount" checked> <span data-i18n="app.form.printAmount">Print the amount</span></label>
           </div>
-          <div class="words" id="wordsOut" aria-live="polite">Amount in words will appear here.</div>
+          <div class="words" id="wordsOut" aria-live="polite" data-i18n="app.main.wordsEmpty">Amount in words will appear here.</div>
           <div class="wrow">
-            <label class="tick wtick" for="editWords"><input type="checkbox" id="editWords" autocomplete="off"> Edit amount in words</label>
+            <label class="tick wtick" for="editWords"><input type="checkbox" id="editWords" autocomplete="off"> <span data-i18n="app.form.editWords">Edit amount in words</span></label>
             <div class="wedit" id="wEditBox" hidden>
-              <label class="sr-only" for="wordsEdit">Amount in words as it should be printed</label>
-              <input class="input" id="wordsEdit" autocomplete="off" spellcheck="true" maxlength="300">
-              <button type="button" id="wordsOk" title="Apply these words" aria-label="Apply these words">✓</button>
+              <label class="sr-only" for="wordsEdit" data-i18n="app.form.wordsLabel">Amount in words as it should be printed</label>
+              <input class="input" id="wordsEdit" lang="en" dir="ltr" autocomplete="off" spellcheck="true" maxlength="300">
+              <button type="button" id="wordsOk" title="Apply these words" aria-label="Apply these words" data-i18n-attr="title:app.form.applyWords;aria-label:app.form.applyWords">✓</button>
             </div>
             <div class="wnote" id="wNote" aria-live="polite"></div>
           </div>
           <div class="msg" id="msg" role="alert"></div>
-          <p class="privacy">🔒 <span class="only-wide">Date, beneficiary and amount stay on this device. They are never sent to the server, not even when you save a template.</span><span class="only-narrow">Never sent to the server.</span></p>
+          <p class="privacy">🔒 <span class="only-wide" data-i18n="app.form.privacy">Date, beneficiary and amount stay on this device. They are never sent to the server, not even when you save a template.</span><span class="only-narrow" data-i18n="app.form.privacyShort">Never sent to the server.</span></p>
         </div>
       </section>
 
       <div class="actions" id="print-actions">
-        <button class="btn" id="guideBtn" type="button"><span class="only-wide">1. Test print (plain paper)</span><span class="only-narrow">Test print</span></button>
-        <button class="btn btn-primary" id="printBtn" type="button"><span class="only-wide">2. Print cheque</span><span class="only-narrow">Print cheque</span></button>
+        <button class="btn" id="guideBtn" type="button"><span class="only-wide" data-i18n="app.print.testLong">1. Test print (plain paper)</span><span class="only-narrow" data-i18n="app.print.test">Test print</span></button>
+        <button class="btn btn-primary" id="printBtn" type="button"><span class="only-wide" data-i18n="app.print.printLong">2. Print cheque</span><span class="only-narrow" data-i18n="app.print.print">Print cheque</span></button>
       </div>
 
-      <div class="preview" id="preview">
+      <!-- The cheque is laid out as it prints: never mirrored. -->
+      <div class="preview" id="preview" dir="ltr">
         <div class="sheet-fit" id="sheet-fit">
-          <div id="sheet"><div id="cheque" role="img" aria-label="Preview of the cheque with your text placed on it"></div></div>
+          <div id="sheet"><div id="cheque" role="img" aria-label="Preview of the cheque with your text placed on it" data-i18n-attr="aria-label:app.preview"></div></div>
         </div>
       </div>
 
       <div class="status status--info phone-note only-narrow" role="note">
         <span class="status__icon" aria-hidden="true">ℹ</span>
-        <span class="status__text">Printing from a phone: test on plain paper first.</span>
+        <span class="status__text" data-i18n="app.phoneNote">Printing from a phone: test on plain paper first.</span>
       </div>
 
       <div class="app-grid">
         <!-- Text positions -->
         <section class="card pos" id="posBox" aria-labelledby="pos-title">
           <div class="posHead">
-            <h2 class="pos__title" id="pos-title">Text positions</h2>
-            <label class="lock tick" for="posUnlock"><input type="checkbox" id="posUnlock" autocomplete="off"> <span id="lockTxt">🔒 Locked – tick to edit</span></label>
+            <h2 class="pos__title" id="pos-title" data-i18n="app.pos.title">Text positions</h2>
+            <label class="lock tick" for="posUnlock"><input type="checkbox" id="posUnlock" autocomplete="off"> <span id="lockTxt" data-i18n="app.pos.locked">🔒 Locked – tick to edit</span></label>
           </div>
-          <p class="muted small pos__help">mm from the cheque's left edge / top edge to the start of the text and its baseline; 1 cm = 10 mm. Text size in points: the box shows the size in use; type a number to fix it, clear the box to go back to auto.</p>
+          <p class="muted small pos__help" data-i18n="app.pos.help">mm from the cheque's left edge / top edge to the start of the text and its baseline; 1 cm = 10 mm. Text size in points: the box shows the size in use; type a number to fix it, clear the box to go back to auto.</p>
           <div class="pos-table-wrap only-wide">
             <table class="pos-table">
-              <thead><tr><th scope="col">Text</th><th scope="col">Across (X)</th><th scope="col">Down (Y)</th><th scope="col">Text size</th></tr></thead>
+              <thead><tr><th scope="col" data-i18n="admin.support.colText">Text</th><th scope="col" data-i18n="app.pos.colX">Across (X)</th><th scope="col" data-i18n="app.pos.colY">Down (Y)</th><th scope="col" data-i18n="app.pos.colPt">Text size</th></tr></thead>
               <tbody id="posBody"></tbody>
             </table>
           </div>
           <div class="pos-phone only-narrow">
-            <div class="chips" id="pos-chips" role="group" aria-label="Choose the text to move"></div>
-            <button class="btn-link pos-showall" id="pos-showall" type="button" aria-expanded="false" aria-controls="pos-cards">Show all</button>
+            <div class="chips" id="pos-chips" role="group" aria-label="Choose the text to move" data-i18n-attr="aria-label:app.pos.chips"></div>
+            <button class="btn-link pos-showall" id="pos-showall" type="button" aria-expanded="false" aria-controls="pos-cards" data-i18n="app.pos.showAll">Show all</button>
             <div class="pos-cards" id="pos-cards"></div>
           </div>
           <p class="pos-note" id="pos-note" aria-live="polite"></p>
           <div class="posFoot">
-            <button class="btn btn-sm" id="posReset" type="button">Reset to template</button>
-            <button class="btn btn-sm btn-primary" id="tpl-save" type="button" hidden>Save</button>
-            <button class="btn btn-sm" id="tpl-copy" type="button">Save as copy…</button>
+            <button class="btn btn-sm" id="posReset" type="button" data-i18n="app.pos.reset">Reset to template</button>
+            <button class="btn btn-sm btn-primary" id="tpl-save" type="button" hidden data-i18n="common.save">Save</button>
+            <button class="btn btn-sm" id="tpl-copy" type="button" data-i18n="app.tpl.saveCopyButton">Save as copy…</button>
           </div>
-          <p class="muted small">Changes show on the cheque image straight away and are kept on this device until you save. The lock turns back on when you print or reload.</p>
+          <p class="muted small" data-i18n="app.pos.kept2">Changes show on the cheque image straight away and are kept on this device until you save. The lock turns back on when you print or reload.</p>
           <details class="shift">
-            <summary>Print comes out shifted? Adjust here <span class="muted">(most people never need this)</span></summary>
+            <summary><span data-i18n="app.pos.shifted">Print comes out shifted? Adjust here</span> <span class="muted" data-i18n="app.pos.shiftedNote">(most people never need this)</span></summary>
             <div class="nudge">
               <div class="nudge__pair">
-                <label class="label" for="nx">Move text right (mm, negative = left)</label>
-                <input class="input input-num" id="nx" type="number" step="0.5" min="-20" max="20" value="0">
+                <label class="label" for="nx" data-i18n="app.pos.nudgeX">Move text right (mm, negative = left)</label>
+                <input class="input input-num" id="nx" type="text" inputmode="decimal" dir="ltr" step="0.5" min="-20" max="20" value="0">
               </div>
               <div class="nudge__pair">
-                <label class="label" for="ny">Move text down (mm, negative = up)</label>
-                <input class="input input-num" id="ny" type="number" step="0.5" min="-20" max="20" value="0">
+                <label class="label" for="ny" data-i18n="app.pos.nudgeY">Move text down (mm, negative = up)</label>
+                <input class="input input-num" id="ny" type="text" inputmode="decimal" dir="ltr" step="0.5" min="-20" max="20" value="0">
               </div>
-              <span class="badge badge--warn" id="nudge-admin" hidden>⚠ changed by admin</span>
+              <span class="badge badge--warn" id="nudge-admin" hidden>⚠ <span data-i18n="app.pos.changedByAdmin">changed by admin</span></span>
             </div>
             <p class="pos-note" id="nudge-note" aria-live="polite"></p>
           </details>
@@ -170,36 +172,36 @@
 
         <!-- Cheque photo -->
         <section class="card photo-card" aria-labelledby="photo-title">
-          <h2 class="photo-card__title" id="photo-title">Cheque photo for this template</h2>
+          <h2 class="photo-card__title" id="photo-title" data-i18n="app.photo.title">Cheque photo for this template</h2>
           <div class="photo-drop">
             <input class="photo-file" type="file" id="photo-file" accept="image/*">
-            <label class="btn photo-pick" for="photo-file" id="photo-pick"><span class="only-wide">⬆ Upload cheque photo</span><span class="only-narrow">📷 Take or upload photo</span></label>
-            <p class="muted small">Shrunk and cleaned in your browser (hidden GPS and camera data removed) before it is stored. It is only a guide on screen and never prints.</p>
+            <label class="btn photo-pick" for="photo-file" id="photo-pick"><span class="only-wide" data-i18n="app.photo.upload">⬆ Upload cheque photo</span><span class="only-narrow" data-i18n="app.photo.take">📷 Take or upload photo</span></label>
+            <p class="muted small" data-i18n="app.photo.cleaned">Shrunk and cleaned in your browser (hidden GPS and camera data removed) before it is stored. It is only a guide on screen and never prints.</p>
           </div>
           <div id="photo-status" class="status-region"></div>
-          <button class="btn btn-sm btn-danger" id="photo-remove" type="button" hidden>Remove photo</button>
+          <button class="btn btn-sm btn-danger" id="photo-remove" type="button" hidden data-i18n="app.photo.remove">Remove photo</button>
           <div class="swrow">
             <button class="switch" id="photo-online" type="button" role="switch" aria-checked="false" aria-labelledby="photo-online-label" aria-describedby="photo-online-text">
-              <span class="switch__track" aria-hidden="true"></span><span class="switch__state" id="photo-online-state" aria-hidden="true">Off</span>
+              <span class="switch__track" aria-hidden="true"></span><span class="switch__state" id="photo-online-state" aria-hidden="true" data-i18n="app.photo.off">Off</span>
             </button>
             <div>
-              <b class="swrow__label" id="photo-online-label">Keep this photo in my account (encrypted)</b>
+              <b class="swrow__label" id="photo-online-label" data-i18n="app.photo.keep">Keep this photo in my account (encrypted)</b>
               <p class="muted small swrow__text" id="photo-online-text"></p>
             </div>
           </div>
-          <p class="muted small">Tip: blur the account number and IBAN before uploading. Only the layout matters.</p>
+          <p class="muted small" data-i18n="app.photo.tip">Tip: blur the account number and IBAN before uploading. Only the layout matters.</p>
         </section>
       </div>
 
       <section class="how" aria-labelledby="how-title">
-        <h2 class="how__title" id="how-title">How to print</h2>
+        <h2 class="how__title" id="how-title" data-i18n="app.how.title">How to print</h2>
         <ol>
-          <li>Put the cheque <b>alone</b> in your printer's paper slot (the rear or manual feed if it has one), the same way round as your test print, with the paper guide against it.</li>
-          <li>Fill in the date, beneficiary and amount, then click <i>Print cheque</i>.</li>
-          <li>In the print dialog: choose your printer, scale <b>100% / Default</b> (not "Fit to page"), margins <b>None</b>, headers and footers <b>off</b>, <b>Black &amp; white</b>. Paper size <b>A4</b>, layout <b>Portrait</b>.</li>
-          <li>Check the printed cheque, then sign it by hand. If anything is misaligned, destroy that cheque and use a new one. Don't correct it.</li>
+          <li data-i18n="app.how.step1">Put the cheque <b data-slot="alone" data-i18n="app.how.alone">alone</b> in your printer's paper slot (the rear or manual feed if it has one), the same way round as your test print, with the paper guide against it.</li>
+          <li data-i18n="app.how.step2">Fill in the date, beneficiary and amount, then click <i data-slot="print" data-i18n="app.print.print">Print cheque</i>.</li>
+          <li data-i18n="app.how.step3">In the print dialog: choose your printer, scale <b data-slot="scale" data-i18n="app.how.scale">100% / Default</b> (not "Fit to page"), margins <b data-slot="margins" data-i18n="app.how.margins">None</b>, headers and footers <b data-slot="headers" data-i18n="app.how.headers">off</b>, <b data-slot="colour" data-i18n="app.how.colour">Black &amp; white</b>. Paper size <b data-slot="paper">A4</b>, layout <b data-slot="layout" data-i18n="app.how.layout">Portrait</b>.</li>
+          <li data-i18n="app.how.step4">Check the printed cheque, then sign it by hand. If anything is misaligned, destroy that cheque and use a new one. Don't correct it.</li>
         </ol>
-        <p><b>Before using a real cheque:</b> cut a piece of plain paper to the cheque's size (195 × 95 mm), load it the same way and click <i>Test print</i>. Hold it over a cheque against a light. If the text is off, move it in Text positions or use "Print comes out shifted?" and test again.</p>
+        <p data-i18n="app.how.before"><b data-slot="lead" data-i18n="app.how.beforeLead">Before using a real cheque:</b> cut a piece of plain paper to the cheque's size (195 × 95 mm), load it the same way and click <i data-slot="test" data-i18n="app.print.test">Test print</i>. Hold it over a cheque against a light. If the text is off, move it in Text positions or use "Print comes out shifted?" and test again.</p>
       </section>
     </section>
 
@@ -207,13 +209,13 @@
     <section id="view-templates" class="view" aria-labelledby="templates-title" hidden>
       <div class="card">
         <div class="row row-between list-head">
-          <h1 class="list-title" id="templates-title" tabindex="-1">My templates</h1>
-          <button class="btn btn-primary btn-sm" id="tpl-new" type="button">+ New from standard layout</button>
+          <h1 class="list-title" id="templates-title" tabindex="-1" data-i18n="app.menu.templates">My templates</h1>
+          <button class="btn btn-primary btn-sm" id="tpl-new" type="button" data-i18n="app.list.new">+ New from standard layout</button>
         </div>
         <div id="tpl-list-msg" class="status-region"></div>
-        <p class="muted" id="tpl-list-empty" hidden>You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
+        <p class="muted" id="tpl-list-empty" hidden data-i18n="app.bar.empty">You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
         <ul class="tpl-list" id="tpl-list"></ul>
-        <p class="list-back"><a href="#main">← Back to printing</a></p>
+        <p class="list-back"><a href="#main"><span class="icon-dir" aria-hidden="true">← </span><span data-i18n="app.main.backToPrinting">Back to printing</span></a></p>
       </div>
     </section>
 
@@ -221,13 +223,13 @@
     <section id="view-profile" class="view" aria-labelledby="profile-title" hidden>
       <div id="profile-root" class="profile-root">
         <div class="card">
-          <h1 id="profile-title" tabindex="-1">Profile and settings</h1>
-          <p class="muted" role="status">Loading…</p>
+          <h1 id="profile-title" tabindex="-1" data-i18n="app.profile.title">Profile and settings</h1>
+          <p class="muted" role="status" data-i18n="common.loading">Loading…</p>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="app-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+  <footer class="app-footer" dir="ltr">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
 </body>
 </html>

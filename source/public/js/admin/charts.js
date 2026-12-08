@@ -4,6 +4,7 @@
  */
 
 import { h } from '../lib/dom.js';
+import { bindAttr, t } from '../lib/i18n.js';
 import { formatCount, niceTicks } from './analytics-model.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -82,13 +83,14 @@ function valueOrDash(v) {
  * series, line and reference value.
  */
 function tableView(opts, columns) {
-  const head = h('tr', null, h('th', { scope: 'col' }, opts.categoryHead || 'Period'),
+  const head = h('tr', null, h('th', { scope: 'col' }, opts.categoryHead || t('admin.chart.period')),
     columns.map((c) => h('th', { scope: 'col', class: 'num' }, c.name)));
   const rows = opts.labels.map((label, i) => h('tr', null,
     h('th', { scope: 'row' }, label),
     columns.map((c) => h('td', { class: 'num', dataset: { label: c.name } }, valueOrDash(c.values[i])))));
+  // "Show as table": the same numbers as the chart.
   return h('details', { class: 'chart__table' },
-    h('summary', null, 'Show as table'),
+    h('summary', { i18n: 'admin.chart.showTable' }),
     h('div', { class: 'table-wrap' },
       h('table', { class: 'data-table' },
         h('caption', { class: 'sr-only' }, opts.title),
@@ -97,7 +99,7 @@ function tableView(opts, columns) {
 }
 
 function legend(items) {
-  return h('ul', { class: 'chart__legend', 'aria-label': 'Legend' }, items.map((it) =>
+  return h('ul', { class: 'chart__legend', i18nAttr: { 'aria-label': 'admin.chart.legend' } }, items.map((it) =>
     h('li', null, h('span', { class: ['chart__key', 'chart__key--' + it.kind, it.cls], 'aria-hidden': 'true' }), it.name)));
 }
 
@@ -235,14 +237,14 @@ export function columnChart(opts) {
 
   // Hover targets: the whole band of each period, bigger than its marks.
   const empty = !count || max === 0;
-  const hint = opts.hint || 'Point at a bar, or focus the chart and use the arrow keys, to read its values.';
+  const hint = opts.hint || t('admin.chart.hint');
   const readout = empty ? null : h('p', { class: 'chart__readout', 'aria-live': 'polite' }, hint);
   const hitRects = [];
   let selected = -1;
   const describe = (i) => {
     const parts = [opts.labels[i]];
     for (const s of series) parts.push(s.name + ' ' + formatCount(s.values[i] || 0));
-    if (opts.stacked && series.length > 1) parts.push('Total ' + formatCount(stackTotal(i)));
+    if (opts.stacked && series.length > 1) parts.push(t('admin.chart.total', { n: formatCount(stackTotal(i)) }));
     for (const l of lines) if (Number.isFinite(l.values[i])) parts.push(l.name + ' ' + formatCount(l.values[i]));
     return parts.join(' · ');
   };
@@ -275,8 +277,9 @@ export function columnChart(opts) {
   // Focusable only when there is something to read.
   const plot = h('div', empty ? { class: 'chart__plot' } : {
     class: 'chart__plot', tabindex: '0', role: 'group', 'aria-roledescription': 'chart',
-    'aria-label': opts.title + '. Arrow keys read the values; the table below has every number.'
+    'aria-label': t('admin.chart.plotLabel', { title: opts.title })
   }, root);
+  if (!empty) bindAttr(plot, 'aria-roledescription', 'admin.chart.role');
   plot.addEventListener('keydown', (e) => {
     if (empty) return;
     let next = selected;
@@ -303,9 +306,10 @@ export function columnChart(opts) {
     caption(id, opts.title),
     opts.note ? h('p', { class: 'chart__note muted small' }, opts.note) : null,
     keys.length > 1 ? legend(keys) : null,
-    empty ? h('p', { class: 'chart__empty muted' }, opts.empty || 'Nothing counted in this period yet.') : null,
+    empty ? h('p', { class: 'chart__empty muted' }, opts.empty || t('admin.chart.empty')) : null,
     readout,
-    h('div', { class: 'chart__scroll' }, plot),
+    // The chart reads left to right in every language, like its table.
+    h('div', { class: 'chart__scroll', dir: 'ltr' }, plot),
     tableView(opts, columns));
 }
 
@@ -355,15 +359,15 @@ export function barList(opts) {
     root.appendChild(text('text', { x: labelW + w + 6, y: cy + 4, class: 'chart__value', 'aria-hidden': 'true' }, formatCount(item.value)));
   });
   const table = h('details', { class: 'chart__table' },
-    h('summary', null, 'Show as table'),
+    h('summary', { i18n: 'admin.chart.showTable' }),
     h('div', { class: 'table-wrap' },
       h('table', { class: 'data-table' },
         h('caption', { class: 'sr-only' }, opts.title),
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, opts.categoryHead || 'Step'), h('th', { scope: 'col', class: 'num' }, opts.valueHead || 'Count'))),
-        h('tbody', null, opts.items.map((item) => h('tr', null, h('th', { scope: 'row' }, item.label), h('td', { class: 'num', dataset: { label: opts.valueHead || 'Count' } }, formatCount(item.value))))))));
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, opts.categoryHead || t('admin.chart.step')), h('th', { scope: 'col', class: 'num' }, opts.valueHead || t('admin.chart.count')))),
+        h('tbody', null, opts.items.map((item) => h('tr', null, h('th', { scope: 'row' }, item.label), h('td', { class: 'num', dataset: { label: opts.valueHead || t('admin.chart.count') } }, formatCount(item.value))))))));
   return h('figure', { class: 'chart', 'aria-labelledby': id + '-cap' },
     caption(id, opts.title),
     opts.note ? h('p', { class: 'chart__note muted small' }, opts.note) : null,
-    h('div', { class: 'chart__scroll' }, h('div', { class: 'chart__plot chart__plot--list' }, root)),
+    h('div', { class: 'chart__scroll', dir: 'ltr' }, h('div', { class: 'chart__plot chart__plot--list' }, root)),
     table);
 }

@@ -3,8 +3,9 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { t } from '../lib/i18n.js';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Day counters summed over a period (mr, the lowest relay quota, is kept apart). */
 export const SUM_FIELDS = Object.freeze(['pr', 'pt', 'ar', 'at', 'si', 'sf', 'sl', 'rq', 'ap', 'iv', 'rj', 'rm', 'dl', 'ms', 'w', 'r']);
@@ -12,13 +13,15 @@ export const SUM_FIELDS = Object.freeze(['pr', 'pt', 'ar', 'at', 'si', 'sf', 'sl
 /**
  * The range choices of the page: the period unit, how many periods are
  * shown, and how many months the server is asked for (enough to compare
- * with the period before where it is cheap).
+ * with the period before where it is cheap). Labels are dictionary keys:
+ * `label` as a heading, `inLabel` inside a sentence, `prevLabel` for the
+ * period compared with.
  */
 export const RANGES = Object.freeze({
-  days: Object.freeze({ unit: 'day', count: 30, months: 3, label: 'Last 30 days', prevLabel: 'the 30 days before' }),
-  weeks: Object.freeze({ unit: 'week', count: 12, months: 7, label: 'Last 12 weeks', prevLabel: 'the 12 weeks before' }),
-  months: Object.freeze({ unit: 'month', count: 12, months: 12, label: 'Last 12 months', prevLabel: null }),
-  all: Object.freeze({ unit: 'month', count: Infinity, months: 'all', label: 'All time', prevLabel: null })
+  days: Object.freeze({ unit: 'day', count: 30, months: 3, label: 'admin.an.range.days', inLabel: 'admin.an.rangeIn.days', prevLabel: 'admin.an.prev.days' }),
+  weeks: Object.freeze({ unit: 'week', count: 12, months: 7, label: 'admin.an.range.weeks', inLabel: 'admin.an.rangeIn.weeks', prevLabel: 'admin.an.prev.weeks' }),
+  months: Object.freeze({ unit: 'month', count: 12, months: 12, label: 'admin.an.range.months', inLabel: 'admin.an.rangeIn.months', prevLabel: null }),
+  all: Object.freeze({ unit: 'month', count: Infinity, months: 'all', label: 'admin.an.range.all', inLabel: 'admin.an.rangeIn.all', prevLabel: null })
 });
 
 function n(value) {
@@ -36,7 +39,7 @@ function utcDate(day) {
  */
 export function dayLabel(day) {
   const d = new Date(utcDate(day));
-  return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()];
+  return t('fmt.date.short', { day: d.getUTCDate(), month: t('fmt.month.' + d.getUTCMonth()) });
 }
 
 /**
@@ -46,7 +49,7 @@ export function dayLabel(day) {
  */
 export function monthLabel(month) {
   const [y, m] = month.split('-').map(Number);
-  return MONTHS[m - 1] + ' ' + y;
+  return t('admin.an.month', { month: t('fmt.month.' + (m - 1)), year: y });
 }
 
 /**
@@ -64,9 +67,9 @@ export function formatCount(value) {
  * @returns {string}
  */
 export function isoWeekStart(day) {
-  const t = utcDate(day);
-  const weekday = (new Date(t).getUTCDay() + 6) % 7;
-  return new Date(t - weekday * DAY_MS).toISOString().slice(0, 10);
+  const ms = utcDate(day);
+  const weekday = (new Date(ms).getUTCDay() + 6) % 7;
+  return new Date(ms - weekday * DAY_MS).toISOString().slice(0, 10);
 }
 
 /**
@@ -128,7 +131,7 @@ export function bucketDays(rows, unit) {
     else key = row.day;
     if (!current || current.key !== key) {
       let label;
-      if (unit === 'week') label = 'w/c ' + dayLabel(key);
+      if (unit === 'week') label = t('admin.an.weekOf', { day: dayLabel(key) });
       else if (unit === 'month') label = monthLabel(key);
       else label = dayLabel(key);
       current = { key, label, start: row.day, end: row.day, days: 0, au: 0, mr: null };
@@ -179,10 +182,10 @@ export function totals(buckets) {
 export function compare(prev, cur) {
   if (prev === null || prev === undefined) return { pct: null, dir: 'none', text: '' };
   if (prev === 0) {
-    return cur === 0 ? { pct: 0, dir: 'same', text: 'no change' } : { pct: null, dir: 'new', text: 'up from 0' };
+    return cur === 0 ? { pct: 0, dir: 'same', text: t('admin.an.noChange') } : { pct: null, dir: 'new', text: t('admin.an.upFromZero') };
   }
   const pct = Math.round(((cur - prev) / prev) * 100);
-  if (pct === 0) return { pct, dir: 'same', text: 'no change' };
+  if (pct === 0) return { pct, dir: 'same', text: t('admin.an.noChange') };
   return { pct, dir: pct > 0 ? 'up' : 'down', text: (pct > 0 ? '+' : '−') + Math.abs(pct) + '%' };
 }
 
@@ -216,18 +219,20 @@ export const TEMPLATE_GROUPS = Object.freeze([
   { label: '2', min: 2, max: 2 },
   { label: '3–5', min: 3, max: 5 },
   { label: '6–10', min: 6, max: 10 },
-  { label: '11 or more', min: 11, max: Infinity }
+  { label: '11+', min: 11, max: Infinity }
 ]);
 
 /**
  * How many active accounts have how many templates.
  * @param {object[]} people
- * @returns {{ label: string, value: number }[]}
+ * @returns {{ label: string, min: number, max: number, value: number }[]}
  */
 export function templatesHistogram(people) {
   const active = (people || []).filter((p) => p.status === 'active');
   return TEMPLATE_GROUPS.map((g) => ({
     label: g.label,
+    min: g.min,
+    max: g.max,
     value: active.filter((p) => n(p.templates) >= g.min && n(p.templates) <= g.max).length
   }));
 }
@@ -349,57 +354,60 @@ export function insights(model, data) {
   const out = [];
   const limits = data.limits || {};
   const prints = model.prints.real + model.prints.test;
-  const period = model.range.prevLabel;
+  const period = model.range.prevLabel ? t(model.range.prevLabel) : null;
   const change = model.prints.change;
   if (period && (change.dir === 'up' || change.dir === 'down')) {
-    out.push('Prints ' + (change.dir === 'up' ? 'up ' : 'down ') + Math.abs(change.pct) + '% against ' + period + ' (' +
-      formatCount(prints) + ' now).');
+    out.push(t(change.dir === 'up' ? 'admin.an.i.printsUp' : 'admin.an.i.printsDown',
+      { pct: Math.abs(change.pct), period, count: formatCount(prints) }));
   } else if (period && change.dir === 'new' && prints > 0) {
-    out.push('Prints started: ' + formatCount(prints) + ' in this period, none in ' + period + '.');
+    out.push(t('admin.an.i.printsStarted', { count: formatCount(prints), period }));
   }
   if (prints >= 5) {
     const share = pct(model.prints.test, prints);
-    if (share >= 30) out.push('Test prints are ' + share + '% of all prints; users may need help with calibration.');
-    else out.push('Test prints are ' + share + '% of all prints.');
+    out.push(t(share >= 30 ? 'admin.an.i.testShareHigh' : 'admin.an.i.testShare', { pct: share }));
   } else if (prints === 0) {
-    out.push('No prints were counted in this period.');
+    out.push(t('admin.an.i.noPrints'));
   }
   const blobWrites = limits.blobWrites || 2000;
   const projected = model.storage.projected;
   if (projected > 0) {
-    const share = pct(projected, blobWrites);
-    let text = 'Storage writes on pace for ' + formatCount(projected) + ' of ' + formatCount(blobWrites) + ' this month';
-    if (projected >= blobWrites * (limits.contentShare || 0.7)) text += '; saving templates pauses at ' + pct(limits.contentShare || 0.7, 1) + '%';
-    out.push(text + ' (' + share + '%).');
+    const args = { count: formatCount(projected), limit: formatCount(blobWrites), pct: pct(projected, blobWrites) };
+    if (projected >= blobWrites * (limits.contentShare || 0.7)) {
+      out.push(t('admin.an.i.writesPause', { ...args, pause: pct(limits.contentShare || 0.7, 1) }));
+    } else {
+      out.push(t('admin.an.i.writes', args));
+    }
   }
   const blobReads = limits.blobReads || 10000;
   if (model.storage.projectedReads >= blobReads * 0.8) {
-    out.push('Storage reads on pace for ' + formatCount(model.storage.projectedReads) + ' of ' + formatCount(blobReads) + ' this month.');
+    out.push(t('admin.an.i.reads', { count: formatCount(model.storage.projectedReads), limit: formatCount(blobReads) }));
   }
   const never = model.inactive.filter((i) => i.never).length;
-  if (never > 0) out.push(never + (never === 1 ? ' approved user has' : ' approved users have') + ' never signed in.');
+  if (never > 0) out.push(t('admin.an.i.neverSignedIn', { count: never }));
   const idle = model.inactive.length - never;
-  if (idle > 0) out.push(idle + (idle === 1 ? ' user has' : ' users have') + ' not signed in for ' + (limits.inactiveDays || 30) + ' days or more.');
+  if (idle > 0) out.push(t('admin.an.i.idle', { count: idle, days: limits.inactiveDays || 30 }));
   const pending = data.directory ? data.directory.pending : 0;
-  if (pending > 0) out.push(pending + (pending === 1 ? ' access request is' : ' access requests are') + ' waiting for a decision.');
+  if (pending > 0) out.push(t('admin.an.i.pending', { count: pending }));
   if (model.emailsPeak && model.emailsPeak.ms > 0) {
     const peak = model.emailsPeak;
     const daily = limits.emailDaily || 100;
-    let text = 'Emails peaked at ' + formatCount(peak.ms) + ' on ' + peak.label + ' (limit ' + formatCount(daily) + (model.range.unit === 'day' ? '' : ' a day') + ')';
-    if (model.range.unit === 'day' && peak.ms >= daily * 0.8) text += ', close to the daily limit';
-    out.push(text + '.');
+    const args = { count: formatCount(peak.ms), day: peak.label, limit: formatCount(daily) };
+    if (model.range.unit !== 'day') out.push(t('admin.an.i.emailsPeakPerDay', args));
+    else if (peak.ms >= daily * 0.8) out.push(t('admin.an.i.emailsPeakClose', args));
+    else out.push(t('admin.an.i.emailsPeak', args));
   }
-  const t = model.totals;
-  const attempts = t.si + t.sf;
-  if (attempts >= 5 && pct(t.sf, attempts) >= 30) {
-    out.push(pct(t.sf, attempts) + '% of sign-in attempts failed' + (t.sl ? ' (' + formatCount(t.sl) + ' pauses or locks)' : '') + '.');
+  const tot = model.totals;
+  const attempts = tot.si + tot.sf;
+  if (attempts >= 5 && pct(tot.sf, attempts) >= 30) {
+    out.push(tot.sl ? t('admin.an.i.failedLocks', { pct: pct(tot.sf, attempts), locks: formatCount(tot.sl) })
+      : t('admin.an.i.failed', { pct: pct(tot.sf, attempts) }));
   }
   const zeroTemplates = model.histogram[0] ? model.histogram[0].value : 0;
-  if (zeroTemplates > 0) out.push(zeroTemplates + (zeroTemplates === 1 ? ' active user has' : ' active users have') + ' no template yet.');
+  if (zeroTemplates > 0) out.push(t('admin.an.i.noTemplate', { count: zeroTemplates }));
   const top = model.top[0];
   if (top && prints >= 10) {
     const share = pct(top.prints.real + top.prints.test, model.top.reduce((s, p) => s + p.prints.real + p.prints.test, 0));
-    if (share >= 50) out.push('One user made ' + share + '% of the prints in the months shown (' + top.name + ').');
+    if (share >= 50) out.push(t('admin.an.i.oneUser', { pct: share, name: top.name }));
   }
   return out;
 }

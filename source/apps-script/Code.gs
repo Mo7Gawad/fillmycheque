@@ -11,6 +11,9 @@
  * window and the nonce of every request, validates the data of a fixed
  * template list, keeps a reserve of the daily quota for security notices
  * and builds every email itself. Links come only from APP_URL.
+ *
+ * Add MailText.gs (generated, see scripts/build-mail-text.js) to the same
+ * project for emails in Arabic; without it every email is in English.
  */
 
 var RELAY_VERSION = 1;
@@ -34,28 +37,78 @@ var CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u17b
 var LONE_SURROGATE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?:^|[^\ud800-\udbff])[\udc00-\udfff]/;
 var MARK_RUN_RE = /\p{M}{4,}/u;
 
-var PAYLOAD_KEYS = { v: true, ts: true, nonce: true, action: true, template: true, to: true, data: true };
+var PAYLOAD_KEYS = { v: true, ts: true, nonce: true, action: true, template: true, to: true, data: true, lang: true };
 
-var CODE_IGNORE = 'If you did not ask for this code, you can ignore this email; someone may have typed your email by mistake.';
+// English email text: the fallback for every key. The other languages come
+// from MailText.gs (built by scripts/build-mail-text.js from the dictionaries
+// in public/js/i18n/); a missing text there falls back to this table.
+var MAIL_EN = {
+  'mail.hello': 'Hello,',
+  'mail.helloName': 'Hello {name},',
+  'mail.expires': 'It expires in 5 minutes.',
+  'mail.codeIgnore': 'If you did not ask for this code, you can ignore this email; someone may have typed your email by mistake.',
+  'mail.setupLink': 'Set up my password',
+  'mail.openApp': 'Open fillmycheque',
+  'mail.signin.subject': 'Your fillmycheque sign-in code',
+  'mail.signin.intro': 'Your sign-in code is:',
+  'mail.signin.ignore': 'If you did not try to sign in, you can ignore this email; someone may have typed your email by mistake.',
+  'mail.setup.subject': 'Your fillmycheque set-up code',
+  'mail.setup.intro': 'Use this code to set up your password:',
+  'mail.reset.subject': 'Your fillmycheque password reset code',
+  'mail.reset.intro': 'Use this code to reset your password:',
+  'mail.pwchange.subject': 'Confirm your fillmycheque password change',
+  'mail.pwchange.intro': 'Use this code to confirm your new password:',
+  'mail.pwchange.ignore': 'If you did not ask to change your password, do not share this code. Change your password and reply to this email to let the admin know.',
+  'mail.pwChanged.subject': 'Your fillmycheque password was changed',
+  'mail.pwChanged.text': 'The password of your fillmycheque account was just changed.',
+  'mail.pwChanged.ok': 'If this was you, there is nothing else to do.',
+  'mail.pwChanged.notYou': 'If this wasn\'t you, contact the admin by replying to this email.',
+  'mail.locked.subject': 'Sign-in to your fillmycheque account was paused',
+  'mail.locked.text': 'There were several wrong password attempts on your fillmycheque account, so signing in is paused for a while.',
+  'mail.locked.ok': 'If this was you, wait a little and try again.',
+  'mail.locked.notYou': 'If this wasn\'t you, change your password once you can sign in again, and reply to this email to let the admin know.',
+  'mail.approved.subject': 'Your fillmycheque access was approved',
+  'mail.approved.text': 'Your request to use fillmycheque was approved. Set up your password to start:',
+  'mail.invited.subject': 'You are invited to fillmycheque',
+  'mail.invited.text': 'You are invited to use fillmycheque to fill in your own cheques. Set up your password to start:',
+  'mail.support.subject': 'A template in your fillmycheque account was updated',
+  'mail.support.text': 'The admin changed or added a cheque template in your account: "{templateName}".',
+  'mail.support.note': 'Note from the admin: {note}',
+  'mail.support.test': 'Please test it on plain paper first before printing on a real cheque. You can undo the change from the template list for 30 days.',
+  'mail.emailChanged.subject': 'Your fillmycheque email address was changed',
+  'mail.emailChanged.text': 'The email address of your fillmycheque account was changed. Sign in with the new address from now on.',
+  'mail.emailChanged.notYou': 'If you did not expect this, reply to this email to contact the admin.',
+  'mail.deleted.subject': 'Your fillmycheque account was deleted',
+  'mail.deleted.text': 'Your fillmycheque account and everything stored in it were deleted.',
+  'mail.deleted.photos': 'Cheque photos kept only on your devices stay there until you clear them in your browser.',
+  'mail.digest.subject': 'fillmycheque: access requests waiting',
+  'mail.digest.text#one': '{count} access request is waiting for your review ({newCount} new since the last summary).',
+  'mail.digest.text#other': '{count} access requests are waiting for your review ({newCount} new since the last summary).',
+  'mail.digest.link': 'Open the admin page'
+};
+
+// Languages the relay accepts besides English (the server leaves `lang` out for English).
+var MAIL_LANGS = { en: true, ar: true, 'ar-AE': true, 'ar-EG': true };
 
 /**
  * Fixed email templates. `keys` lists the data each template needs (all
  * required, nothing else allowed); `priority` templates are still sent when
  * the daily quota is down to the reserve. `build` returns the subject and
- * the content blocks; subjects never contain request data.
+ * the content blocks; subjects never contain request data. `L(key, params)`
+ * gives the text in the recipient's language.
  */
 var TEMPLATES = {
   signin_code: {
     keys: ['code'],
     priority: false,
-    build: function (d) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque sign-in code',
+        subject: L('mail.signin.subject'),
         blocks: [
-          { text: 'Your sign-in code is:' },
+          { text: L('mail.signin.intro') },
           { code: d.code },
-          { text: 'It expires in 5 minutes.' },
-          { muted: 'If you did not try to sign in, you can ignore this email; someone may have typed your email by mistake.' }
+          { text: L('mail.expires') },
+          { muted: L('mail.signin.ignore') }
         ]
       };
     }
@@ -63,14 +116,14 @@ var TEMPLATES = {
   setup_code: {
     keys: ['code'],
     priority: false,
-    build: function (d) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque set-up code',
+        subject: L('mail.setup.subject'),
         blocks: [
-          { text: 'Use this code to set up your password:' },
+          { text: L('mail.setup.intro') },
           { code: d.code },
-          { text: 'It expires in 5 minutes.' },
-          { muted: CODE_IGNORE }
+          { text: L('mail.expires') },
+          { muted: L('mail.codeIgnore') }
         ]
       };
     }
@@ -78,14 +131,14 @@ var TEMPLATES = {
   reset_code: {
     keys: ['code'],
     priority: false,
-    build: function (d) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque password reset code',
+        subject: L('mail.reset.subject'),
         blocks: [
-          { text: 'Use this code to reset your password:' },
+          { text: L('mail.reset.intro') },
           { code: d.code },
-          { text: 'It expires in 5 minutes.' },
-          { muted: CODE_IGNORE }
+          { text: L('mail.expires') },
+          { muted: L('mail.codeIgnore') }
         ]
       };
     }
@@ -93,14 +146,14 @@ var TEMPLATES = {
   pwchange_code: {
     keys: ['code'],
     priority: false,
-    build: function (d) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Confirm your fillmycheque password change',
+        subject: L('mail.pwchange.subject'),
         blocks: [
-          { text: 'Use this code to confirm your new password:' },
+          { text: L('mail.pwchange.intro') },
           { code: d.code },
-          { text: 'It expires in 5 minutes.' },
-          { muted: 'If you did not ask to change your password, do not share this code. Change your password and reply to this email to let the admin know.' }
+          { text: L('mail.expires') },
+          { muted: L('mail.pwchange.ignore') }
         ]
       };
     }
@@ -108,13 +161,13 @@ var TEMPLATES = {
   password_changed: {
     keys: [],
     priority: true,
-    build: function () {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque password was changed',
+        subject: L('mail.pwChanged.subject'),
         blocks: [
-          { text: 'The password of your fillmycheque account was just changed.' },
-          { text: 'If this was you, there is nothing else to do.' },
-          { muted: 'If this wasn\'t you, contact the admin by replying to this email.' }
+          { text: L('mail.pwChanged.text') },
+          { text: L('mail.pwChanged.ok') },
+          { muted: L('mail.pwChanged.notYou') }
         ]
       };
     }
@@ -122,13 +175,13 @@ var TEMPLATES = {
   account_locked: {
     keys: [],
     priority: true,
-    build: function () {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Sign-in to your fillmycheque account was paused',
+        subject: L('mail.locked.subject'),
         blocks: [
-          { text: 'There were several wrong password attempts on your fillmycheque account, so signing in is paused for a while.' },
-          { text: 'If this was you, wait a little and try again.' },
-          { muted: 'If this wasn\'t you, change your password once you can sign in again, and reply to this email to let the admin know.' }
+          { text: L('mail.locked.text') },
+          { text: L('mail.locked.ok') },
+          { muted: L('mail.locked.notYou') }
         ]
       };
     }
@@ -137,13 +190,13 @@ var TEMPLATES = {
     // No name: it would be text chosen by whoever asked for access.
     keys: [],
     priority: false,
-    build: function (d, appUrl) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque access was approved',
+        subject: L('mail.approved.subject'),
         blocks: [
-          { text: greeting('') },
-          { text: 'Your request to use fillmycheque was approved. Set up your password to start:' },
-          { link: { label: 'Set up my password', url: appUrl + '/setup' } }
+          { text: L('mail.hello') },
+          { text: L('mail.approved.text') },
+          { link: { label: L('mail.setupLink'), url: appUrl + '/setup' } }
         ]
       };
     }
@@ -151,13 +204,13 @@ var TEMPLATES = {
   invited: {
     keys: ['name'],
     priority: false,
-    build: function (d, appUrl) {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'You are invited to fillmycheque',
+        subject: L('mail.invited.subject'),
         blocks: [
-          { text: greeting(d.name) },
-          { text: 'You are invited to use fillmycheque to fill in your own cheques. Set up your password to start:' },
-          { link: { label: 'Set up my password', url: appUrl + '/setup' } }
+          { text: d.name ? L('mail.helloName', { name: d.name }) : L('mail.hello') },
+          { text: L('mail.invited.text') },
+          { link: { label: L('mail.setupLink'), url: appUrl + '/setup' } }
         ]
       };
     }
@@ -165,25 +218,23 @@ var TEMPLATES = {
   support_change: {
     keys: ['templateName', 'note'],
     priority: false,
-    build: function (d, appUrl) {
-      var blocks = [
-        { text: 'The admin changed or added a cheque template in your account: "' + d.templateName + '".' }
-      ];
-      if (d.note) blocks.push({ text: 'Note from the admin: ' + d.note });
-      blocks.push({ text: 'Please test it on plain paper first before printing on a real cheque. You can undo the change from the template list for 30 days.' });
-      blocks.push({ link: { label: 'Open fillmycheque', url: appUrl + '/app' } });
-      return { subject: 'A template in your fillmycheque account was updated', blocks: blocks };
+    build: function (d, appUrl, L) {
+      var blocks = [{ text: L('mail.support.text', { templateName: d.templateName }) }];
+      if (d.note) blocks.push({ text: L('mail.support.note', { note: d.note }) });
+      blocks.push({ text: L('mail.support.test') });
+      blocks.push({ link: { label: L('mail.openApp'), url: appUrl + '/app' } });
+      return { subject: L('mail.support.subject'), blocks: blocks };
     }
   },
   email_changed: {
     keys: [],
     priority: true,
-    build: function () {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque email address was changed',
+        subject: L('mail.emailChanged.subject'),
         blocks: [
-          { text: 'The email address of your fillmycheque account was changed. Sign in with the new address from now on.' },
-          { muted: 'If you did not expect this, reply to this email to contact the admin.' }
+          { text: L('mail.emailChanged.text') },
+          { muted: L('mail.emailChanged.notYou') }
         ]
       };
     }
@@ -191,12 +242,12 @@ var TEMPLATES = {
   account_deleted: {
     keys: [],
     priority: true,
-    build: function () {
+    build: function (d, appUrl, L) {
       return {
-        subject: 'Your fillmycheque account was deleted',
+        subject: L('mail.deleted.subject'),
         blocks: [
-          { text: 'Your fillmycheque account and everything stored in it were deleted.' },
-          { text: 'Cheque photos kept only on your devices stay there until you clear them in your browser.' }
+          { text: L('mail.deleted.text') },
+          { text: L('mail.deleted.photos') }
         ]
       };
     }
@@ -204,21 +255,62 @@ var TEMPLATES = {
   admin_digest: {
     keys: ['count', 'newCount'],
     priority: true,
-    build: function (d, appUrl) {
-      var waiting = d.count === 1 ? '1 access request is waiting' : d.count + ' access requests are waiting';
+    build: function (d, appUrl, L) {
       return {
-        subject: 'fillmycheque: access requests waiting',
+        subject: L('mail.digest.subject'),
         blocks: [
-          { text: waiting + ' for your review (' + d.newCount + ' new since the last summary).' },
-          { link: { label: 'Open the admin page', url: appUrl + '/admin' } }
+          { text: L('mail.digest.text', { count: d.count, newCount: d.newCount }) },
+          { link: { label: L('mail.digest.link'), url: appUrl + '/admin' } }
         ]
       };
     }
   }
 };
 
-function greeting(name) {
-  return name ? 'Hello ' + name + ',' : 'Hello,';
+/**
+ * Plural form of a count: English one/other, Arabic the six CLDR forms.
+ * @param {string} lang
+ * @param {number} n
+ * @returns {string}
+ */
+function pluralOf(lang, n) {
+  if (lang.indexOf('ar') !== 0) return n === 1 ? 'one' : 'other';
+  if (n === 0) return 'zero';
+  if (n === 1) return 'one';
+  if (n === 2) return 'two';
+  var m = n % 100;
+  if (m >= 3 && m <= 10) return 'few';
+  if (m >= 11 && m <= 99) return 'many';
+  return 'other';
+}
+
+/**
+ * Returns the text lookup for a language. Placeholders `{name}` are filled
+ * with the given values as plain text in one pass (a value is never read as
+ * a placeholder); `count` picks the plural form. Missing text falls back to
+ * English.
+ * @param {string} lang
+ * @returns {(key: string, params?: object) => string}
+ */
+function mailText(lang) {
+  var table = lang !== 'en' && typeof MAIL_TEXT !== 'undefined' && hasOwn(MAIL_TEXT, lang) ? MAIL_TEXT[lang] : {};
+  function pick(tbl, key, params, tblLang) {
+    if (params && typeof params.count === 'number' && hasOwn(MAIL_EN, key + '#other')) {
+      var form = key + '#' + pluralOf(tblLang, params.count);
+      if (hasOwn(tbl, form) && typeof tbl[form] === 'string') return tbl[form];
+      if (hasOwn(tbl, key + '#other') && typeof tbl[key + '#other'] === 'string') return tbl[key + '#other'];
+      return null;
+    }
+    return hasOwn(tbl, key) && typeof tbl[key] === 'string' ? tbl[key] : null;
+  }
+  return function (key, params) {
+    var raw = pick(table, key, params, lang);
+    if (raw === null) raw = pick(MAIL_EN, key, params, 'en');
+    if (raw === null) raw = '';
+    return raw.replace(/\{([A-Za-z]+)\}/g, function (all, name) {
+      return params && hasOwn(params, name) ? String(params[name]) : all;
+    });
+  };
 }
 
 function hasOwn(obj, key) {
@@ -313,10 +405,14 @@ function validateData(template, data) {
  * @param {string} template
  * @param {object} data validated data
  * @param {string} appUrl origin without a trailing slash
+ * @param {string} [lang] recipient's language (default English)
  * @returns {{ subject: string, body: string, htmlBody: string }}
  */
-function buildEmail(template, data, appUrl) {
-  var content = TEMPLATES[template].build(data, appUrl);
+function buildEmail(template, data, appUrl, lang) {
+  var language = typeof lang === 'string' && hasOwn(MAIL_LANGS, lang) ? lang : 'en';
+  // Arabic reads right to left; codes and links stay left to right.
+  var rtl = language.indexOf('ar') === 0;
+  var content = TEMPLATES[template].build(data, appUrl, mailText(language));
   var text = [];
   var html = [];
   var p = 'margin:0 0 14px;font-size:15px;line-height:1.5;color:#1d2430;';
@@ -324,7 +420,7 @@ function buildEmail(template, data, appUrl) {
     var block = content.blocks[i];
     if (block.code !== undefined) {
       text.push(block.code);
-      html.push('<p style="margin:0 0 14px;font-size:28px;font-weight:bold;letter-spacing:6px;color:#0b5cad;">'
+      html.push('<p' + (rtl ? ' dir="ltr"' : '') + ' style="margin:0 0 14px;font-size:28px;font-weight:bold;letter-spacing:6px;color:#0b5cad;">'
         + escapeHtml(block.code) + '</p>');
     } else if (block.link) {
       text.push(block.link.label + ': ' + block.link.url);
@@ -341,8 +437,9 @@ function buildEmail(template, data, appUrl) {
   }
   text.push('--');
   text.push(FOOTER);
-  var htmlBody = '<div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;'
-    + 'background:#ffffff;border:1px solid #d8dce2;border-radius:10px;">'
+  var htmlBody = '<div' + (rtl ? ' dir="rtl" lang="' + language + '"' : '')
+    + ' style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;'
+    + 'background:#ffffff;border:1px solid #d8dce2;border-radius:10px;' + (rtl ? 'text-align:right;' : '') + '">'
     + html.join('')
     + '<p style="margin:24px 0 0;padding-top:12px;border-top:1px solid #d8dce2;font-size:12px;color:#5b6472;">'
     + escapeHtml(FOOTER) + '</p></div>';
@@ -412,9 +509,13 @@ function handleRequest(contents) {
       return { ok: false, error: 'bad_recipient' };
     }
     if (!validateData(payload.template, payload.data)) return { ok: false, error: 'bad_data' };
+    if (payload.lang !== undefined && (typeof payload.lang !== 'string' || !hasOwn(MAIL_LANGS, payload.lang))) {
+      return { ok: false, error: 'bad_request' };
+    }
     appUrl = readAppUrl(props);
     if (!appUrl) return { ok: false, error: 'not_configured' };
-  } else if (payload.template !== undefined || payload.to !== undefined || payload.data !== undefined) {
+  } else if (payload.template !== undefined || payload.to !== undefined || payload.data !== undefined ||
+    payload.lang !== undefined) {
     return { ok: false, error: 'bad_request' };
   }
 
@@ -436,7 +537,7 @@ function handleRequest(contents) {
     if (remaining <= 0 || (!def.priority && remaining <= QUOTA_RESERVE)) return { ok: false, error: 'quota' };
 
     // 7. Send the fixed email.
-    var mail = buildEmail(payload.template, payload.data, appUrl);
+    var mail = buildEmail(payload.template, payload.data, appUrl, payload.lang);
     MailApp.sendEmail({
       to: payload.to,
       subject: mail.subject,

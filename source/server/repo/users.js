@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { isLang } from '../../public/js/shared/langs.js';
 import { newLock } from '../auth/lockout.js';
 import { isId, newId } from '../crypto/ids.js';
 import { PreconditionFailedError } from '../storage/store.js';
@@ -68,7 +69,9 @@ export function normaliseUser(user) {
     perms: { editPositions: perms.editPositions !== false, photo: perms.photo === true },
     lock: cleanLock(user.lock),
     lastSigninAt: isoOrNull(user.lastSigninAt),
-    activitySeenAt: isoOrNull(user.activitySeenAt)
+    activitySeenAt: isoOrNull(user.activitySeenAt),
+    // Language of the pages and emails; null until one is known (emails then go in English).
+    lang: isLang(user.lang) ? user.lang : null
   };
 }
 
@@ -90,11 +93,12 @@ export async function getUser(ctx, id) {
  * no password, session version 1, no sessions, permissions
  * { editPositions: true, photo: false }, a clean lock state.
  * @param {{ clock: { now(): number } }} ctx
- * @param {{ id?: string, email: string, name: string, note?: string, status?: 'pending'|'active'|'blocked', invited?: boolean }} input
+ * @param {{ id?: string, email: string, name: string, note?: string, status?: 'pending'|'active'|'blocked', invited?: boolean,
+ *   lang?: string|null }} input
  *   id defaults to a fresh random id
  * @returns {object}
  */
-export function buildUser(ctx, { id, email, name, note = '', status = 'pending', invited = false }) {
+export function buildUser(ctx, { id, email, name, note = '', status = 'pending', invited = false, lang = null }) {
   const nowIso = new Date(ctx.clock.now()).toISOString();
   return normaliseUser({
     id: isId(id) ? id : newId(),
@@ -112,7 +116,8 @@ export function buildUser(ctx, { id, email, name, note = '', status = 'pending',
     perms: { editPositions: true, photo: false },
     lock: newLock(),
     lastSigninAt: null,
-    activitySeenAt: null
+    activitySeenAt: null,
+    lang
   });
 }
 

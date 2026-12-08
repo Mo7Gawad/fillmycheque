@@ -6,8 +6,10 @@
 import { confirmDialog } from '../lib/dialog.js';
 import { h, qs, replaceChildren } from '../lib/dom.js';
 import { formatDate } from '../lib/format.js';
+import { getLang, t, tNodes, tParts } from '../lib/i18n.js';
 import { clearStatus, markFieldError, showStatus } from '../lib/status.js';
 import { looksLikeEmail, looksLikeName } from '../lib/validate.js';
+import { LANGS, NATIVE_NAMES, isRtl } from '../shared/langs.js';
 import { LIMITS } from '../shared/limits.js';
 import { openFormDialog } from './form-dialog.js';
 import { loadMeters } from './meters.js';
@@ -16,12 +18,10 @@ import { call } from './state.js';
 import { withStepUp } from './stepup.js';
 
 export const TABS = Object.freeze(['pending', 'active', 'blocked']);
-const TAB_NAMES = { pending: 'Pending', active: 'Active', blocked: 'Blocked' };
-const EMPTY_TEXT = {
-  pending: 'No requests waiting. New access requests appear here.',
-  active: 'No active users yet. Approve a request or invite someone by email.',
-  blocked: 'Nobody is blocked.'
-};
+// Dictionary keys of each tab's name, empty text and table caption.
+const TAB_NAMES = { pending: 'admin.users.tab.pending', active: 'admin.users.tab.active', blocked: 'admin.users.tab.blocked' };
+const EMPTY_TEXT = { pending: 'admin.users.empty.pending', active: 'admin.users.empty.active', blocked: 'admin.users.empty.blocked' };
+const CAPTIONS = { pending: 'admin.users.caption.pending', active: 'admin.users.caption.active', blocked: 'admin.users.caption.blocked' };
 
 /**
  * Day label for tables: "Today", "Yesterday", "7 Dec" (year added when it
@@ -36,9 +36,9 @@ export function dayLabel(iso, now = Date.now()) {
   if (Number.isNaN(date.getTime())) return '—';
   const today = new Date(now instanceof Date ? now.getTime() : now);
   const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-  if (sameDay(date, today)) return 'Today';
+  if (sameDay(date, today)) return t('time.todayCap');
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-  if (sameDay(date, yesterday)) return 'Yesterday';
+  if (sameDay(date, yesterday)) return t('time.yesterdayCap');
   return formatDate(date, today);
 }
 
@@ -51,10 +51,12 @@ export function permsText(perms) {
   const edit = !perms || perms.editPositions !== false;
   const photo = Boolean(perms && perms.photo);
   return {
-    edit: (edit ? '✓' : '✕') + ' edit',
-    photo: (photo ? '✓' : '✕') + ' photo',
-    spoken: (edit ? 'Can edit positions and sizes' : 'Cannot edit positions and sizes') + ', ' +
-      (photo ? 'can view and replace the photo' : 'cannot view the photo')
+    edit: (edit ? '✓' : '✕') + ' ' + t('admin.users.perm.edit'),
+    photo: (photo ? '✓' : '✕') + ' ' + t('admin.users.perm.photo'),
+    spoken: t('admin.users.perm.spoken', {
+      edit: t(edit ? 'admin.users.perm.canEdit' : 'admin.users.perm.cannotEdit'),
+      photo: t(photo ? 'admin.users.perm.canPhoto' : 'admin.users.perm.cannotPhoto')
+    })
   };
 }
 
@@ -65,7 +67,7 @@ export function permsText(perms) {
  * @returns {string}
  */
 export function tabLabel(tab, count) {
-  return TAB_NAMES[tab] + ' (' + (Number.isFinite(count) ? count : '–') + ')';
+  return t('admin.users.tabLabel', { name: t(TAB_NAMES[tab]), count: Number.isFinite(count) ? String(count) : '–' });
 }
 
 /**
@@ -76,16 +78,29 @@ export function tabLabel(tab, count) {
  * @returns {Array<string|{ strong: string }>}
  */
 export function unblockedText(email, status) {
-  return ['Unblocked ', { strong: email }, status === 'pending'
-    ? '. Their request is back in Pending for you to approve or reject.'
-    : '. They can sign in again.'];
+  return tParts(status === 'pending' ? 'admin.users.unblockedPending' : 'admin.users.unblocked', { email: { strong: email } });
 }
 
 function field(id, label, input, hint) {
   // The hint is read out with the input, not only seen next to it.
   if (hint) input.setAttribute('aria-describedby', id + '-hint');
-  return h('div', { class: 'field' }, h('label', { class: 'label', for: id }, label), input,
+  return h('div', { class: 'field' }, h('label', { class: 'label', for: id, i18n: label }), input,
     hint ? h('p', { class: 'hint', id: id + '-hint' }, hint) : null);
+}
+
+/**
+ * The "Email language" select of the invite dialog: the language of the
+ * invitation and of later emails until the person picks one themselves.
+ * Starts with the admin's own page language.
+ * @returns {HTMLSelectElement}
+ */
+function emailLangSelect() {
+  const select = h('select', { class: 'input', id: 'invite-lang' });
+  for (const lang of LANGS) {
+    select.appendChild(h('option', { value: lang, lang, dir: isRtl(lang) ? 'rtl' : 'ltr' }, NATIVE_NAMES[lang]));
+  }
+  select.value = getLang();
+  return select;
 }
 
 /**
@@ -123,8 +138,12 @@ export function createUsersView(options) {
   tabList.addEventListener('keydown', (event) => {
     const i = TABS.indexOf(tab);
     let next = null;
-    if (event.key === 'ArrowRight') next = TABS[(i + 1) % TABS.length];
-    else if (event.key === 'ArrowLeft') next = TABS[(i + TABS.length - 1) % TABS.length];
+    // Right to left pages step the other way with the side arrows.
+    const rtl = document.documentElement.dir === 'rtl';
+    const fwd = rtl ? 'ArrowLeft' : 'ArrowRight';
+    const back = rtl ? 'ArrowRight' : 'ArrowLeft';
+    if (event.key === fwd) next = TABS[(i + 1) % TABS.length];
+    else if (event.key === back) next = TABS[(i + TABS.length - 1) % TABS.length];
     else if (event.key === 'Home') next = TABS[0];
     else if (event.key === 'End') next = TABS[TABS.length - 1];
     if (!next) return;
@@ -172,33 +191,31 @@ export function createUsersView(options) {
 
   function approve(entry) {
     return act(() => withStepUp(() => call('POST', userPath(entry, 'approve'), {}), 'approve'), (answer) => (answer && answer.mailSent === false
-      ? { kind: 'warn', parts: ['Approved ', { strong: entry.email }, ", but the email with the set-up link couldn't be sent. Ask them to open the site and choose \"Set up\"."] }
-      : { kind: 'ok', parts: ['Approved ', { strong: entry.email }, '. We emailed them a link to set their password.'] }));
+      ? { kind: 'warn', parts: tParts('admin.users.approvedNoMail', { email: { strong: entry.email } }) }
+      : { kind: 'ok', parts: tParts('admin.users.approved', { email: { strong: entry.email } }) }));
   }
 
   async function reject(entry) {
     const ok = await confirmDialog({
-      title: 'Reject this request?',
-      body: [h('p', null, 'The request from ', h('strong', null, entry.email), ' is deleted. No email is sent.')],
-      confirmLabel: 'Reject request',
+      title: t('admin.users.rejectTitle'),
+      body: [h('p', null, tNodes('admin.users.rejectText', { email: { strong: entry.email } }))],
+      confirmLabel: t('admin.users.rejectConfirm'),
       danger: true
     });
     if (!ok) return null;
-    return act(() => call('POST', userPath(entry, 'reject'), {}), { kind: 'ok', parts: ['Request from ', { strong: entry.email }, ' rejected.'] });
+    return act(() => call('POST', userPath(entry, 'reject'), {}), { kind: 'ok', parts: tParts('admin.users.rejected', { email: { strong: entry.email } }) });
   }
 
   async function block(entry) {
     const ok = await confirmDialog({
-      title: 'Block ' + entry.email + '?',
-      body: [h('p', null, entry.status === 'pending'
-        ? 'Their request moves to Blocked and they cannot ask again with this email until you unblock them. Like any request, it is deleted 30 days after it was made.'
-        : "They are signed out everywhere at once and can't sign in until you unblock them. Their templates are kept.")],
-      confirmLabel: 'Block',
+      title: t('admin.users.blockTitle', { email: entry.email }),
+      body: [h('p', null, t(entry.status === 'pending' ? 'admin.users.blockPending' : 'admin.users.blockActive'))],
+      confirmLabel: t('admin.users.block'),
       danger: true
     });
     if (!ok) return null;
     return act(() => withStepUp(() => call('POST', userPath(entry, 'block'), {}), 'block'),
-      { kind: 'ok', parts: ['Blocked ', { strong: entry.email }, '.'] });
+      { kind: 'ok', parts: tParts('admin.users.blocked', { email: { strong: entry.email } }) });
   }
 
   function unblock(entry) {
@@ -207,15 +224,15 @@ export function createUsersView(options) {
   }
 
   async function changeEmail(entry) {
-    const input = h('input', { class: 'input', id: 'new-email', type: 'email', autocomplete: 'off', autocapitalize: 'none',
+    const input = h('input', { class: 'input', id: 'new-email', type: 'email', dir: 'ltr', autocomplete: 'off', autocapitalize: 'none',
       spellcheck: 'false', maxlength: String(LIMITS.emailMax), required: true });
     const done = await openFormDialog({
-      title: 'Change email',
-      submitLabel: 'Change email',
+      title: t('admin.users.changeEmail'),
+      submitLabel: t('admin.users.changeEmail'),
       body: [
-        h('p', null, 'Current email: ', h('strong', null, entry.email)),
-        field('new-email', 'New email', input),
-        h('p', { class: 'muted small' }, 'They are signed out everywhere and both addresses get an email about the change. They sign in with the new address and their current password.')
+        h('p', null, tNodes('admin.users.currentEmail', { email: { strong: entry.email } })),
+        field('new-email', 'admin.users.newEmail', input),
+        h('p', { class: 'muted small', i18n: 'admin.users.changeEmailNote' })
       ],
       initialFocus: input,
       async onSubmit(ui) {
@@ -238,24 +255,24 @@ export function createUsersView(options) {
         }
       }
     });
-    if (done) showStatus(statusEl, 'ok', ['Email changed from ', { strong: entry.email }, ' to ', { strong: done }, '.']);
+    if (done) showStatus(statusEl, 'ok', tParts('admin.users.emailChanged', { from: { strong: entry.email }, to: { strong: done } }));
     await refresh();
   }
 
   async function remove(entry) {
-    const input = h('input', { class: 'input', id: 'remove-confirm', type: 'email', autocomplete: 'off', autocapitalize: 'none',
+    const input = h('input', { class: 'input', id: 'remove-confirm', type: 'email', dir: 'ltr', autocomplete: 'off', autocapitalize: 'none',
       spellcheck: 'false', maxlength: String(LIMITS.emailMax) });
     const matches = () => input.value.trim().toLowerCase() === entry.email.toLowerCase();
     const done = await openFormDialog({
-      title: 'Remove ' + entry.email + '?',
-      submitLabel: 'Remove user and all data',
+      title: t('admin.users.removeTitle', { email: entry.email }),
+      submitLabel: t('admin.users.removeSubmit'),
       submitKind: 'danger',
       canSubmit: matches,
       body: [
         h('div', { class: 'status status--error', role: 'note' },
           h('span', { class: 'status__icon', 'aria-hidden': 'true' }, '✕'),
-          h('span', { class: 'status__text' }, 'All their data is deleted: the account, every template, photos kept in the account and the activity list. This cannot be undone.')),
-        field('remove-confirm', 'Type their email to confirm', input, 'Type: ' + entry.email)
+          h('span', { class: 'status__text', i18n: 'admin.users.removeWarn' })),
+        field('remove-confirm', 'admin.users.removeType', input, tNodes('admin.users.removeTypeHint', { email: entry.email }))
       ],
       initialFocus: input,
       onOpen(ui) {
@@ -274,21 +291,23 @@ export function createUsersView(options) {
         }
       }
     });
-    if (done) showStatus(statusEl, 'ok', ['Removed ', { strong: entry.email }, ' and all their data.']);
+    if (done) showStatus(statusEl, 'ok', tParts('admin.users.removed', { email: { strong: entry.email } }));
     await refresh();
   }
 
   async function invite() {
-    const email = h('input', { class: 'input', id: 'invite-email', type: 'email', autocomplete: 'off', autocapitalize: 'none',
+    const email = h('input', { class: 'input', id: 'invite-email', type: 'email', dir: 'ltr', autocomplete: 'off', autocapitalize: 'none',
       spellcheck: 'false', maxlength: String(LIMITS.emailMax), required: true });
-    const name = h('input', { class: 'input', id: 'invite-name', type: 'text', autocomplete: 'off', maxlength: String(LIMITS.nameMax), required: true });
+    const name = h('input', { class: 'input', id: 'invite-name', type: 'text', dir: 'auto', autocomplete: 'off', maxlength: String(LIMITS.nameMax), required: true });
+    const lang = emailLangSelect();
     const done = await openFormDialog({
-      title: 'Invite by email',
-      submitLabel: 'Send invitation',
+      title: t('admin.users.inviteTitle'),
+      submitLabel: t('admin.users.inviteSubmit'),
       body: [
-        field('invite-email', 'Email', email),
-        field('invite-name', 'Name', name),
-        h('p', { class: 'muted small' }, 'Their account is active straight away. We email them a link to set their password.')
+        field('invite-email', 'auth.email', email),
+        field('invite-name', 'profile.name', name),
+        field('invite-lang', 'admin.users.inviteLang', lang),
+        h('p', { class: 'muted small', i18n: 'admin.users.inviteNote' })
       ],
       initialFocus: email,
       async onSubmit(ui) {
@@ -304,7 +323,7 @@ export function createUsersView(options) {
           return false;
         }
         try {
-          const answer = await withStepUp(() => call('POST', '/api/admin/users/invite', { email: emailValue, name: name.value.trim() }), 'invite');
+          const answer = await withStepUp(() => call('POST', '/api/admin/users/invite', { email: emailValue, name: name.value.trim(), lang: lang.value }), 'invite');
           return { email: emailValue, mailSent: answer.mailSent !== false };
         } catch (err) {
           if (err.error === 'signed_out') return null;
@@ -318,8 +337,8 @@ export function createUsersView(options) {
       }
     });
     if (done) {
-      if (done.mailSent) showStatus(statusEl, 'ok', ['Invitation sent to ', { strong: done.email }, '.']);
-      else showStatus(statusEl, 'warn', ['Account created for ', { strong: done.email }, ", but the invitation email couldn't be sent. Ask them to open the site and choose \"Set up\"."]);
+      if (done.mailSent) showStatus(statusEl, 'ok', tParts('admin.users.invited', { email: { strong: done.email } }));
+      else showStatus(statusEl, 'warn', tParts('admin.users.invitedNoMail', { email: { strong: done.email } }));
       selectTab('active', false);
     }
     await refresh();
@@ -331,25 +350,26 @@ export function createUsersView(options) {
     return h('button', { type: 'button', class: ['btn', 'btn-sm', cls], onClick, ...extra }, label);
   }
 
-  function cell(label, ...content) {
-    return h('td', { dataset: { label } }, ...content);
+  // The column name of a cell is shown above it on phones (data-label).
+  function cell(labelKey, ...content) {
+    return h('td', { dataset: { label: t(labelKey) } }, ...content);
   }
 
   function rowFor(entry) {
-    const email = cell('Email', h('span', { class: 'cell-email' }, entry.email));
-    const name = cell('Name', entry.name || '—');
-    const aria = (verb) => ({ 'aria-label': verb + ' ' + entry.email });
+    const email = cell('admin.users.col.email', h('span', { class: 'cell-email', dir: 'ltr' }, entry.email));
+    const name = cell('admin.users.col.name', h('bdi', null, entry.name || '—'));
+    const aria = (key) => ({ 'aria-label': t(key, { email: entry.email }) });
     if (tab === 'pending') {
       return h('tr', null, email, name,
-        cell('Note', entry.note ? h('span', { class: 'cell-note' }, entry.note) : '—'),
-        cell('Requested', dayLabel(entry.createdAt)),
-        cell('Actions', h('div', { class: 'row-actions' },
-          button(h('span', null, h('span', { 'aria-hidden': 'true' }, '✓ '), 'Approve'), 'btn-success', () => approve(entry), aria('Approve')),
-          button('Reject', 'btn-secondary', () => reject(entry), aria('Reject')),
-          button('Block', 'btn-danger', () => block(entry), aria('Block')))));
+        cell('admin.users.col.note', entry.note ? h('span', { class: 'cell-note', dir: 'auto' }, entry.note) : '—'),
+        cell('admin.users.col.requested', dayLabel(entry.createdAt)),
+        cell('admin.users.col.actions', h('div', { class: 'row-actions' },
+          button(h('span', null, h('span', { 'aria-hidden': 'true' }, '✓ '), t('admin.users.approve')), 'btn-success', () => approve(entry), aria('admin.users.aria.approve')),
+          button(t('admin.users.reject'), 'btn-secondary', () => reject(entry), aria('admin.users.aria.reject')),
+          button(t('admin.users.block'), 'btn-danger', () => block(entry), aria('admin.users.aria.block')))));
     }
     const perms = permsText(entry.perms);
-    const permsCell = cell('Lets admin…',
+    const permsCell = cell('admin.users.col.perms',
       h('span', { class: 'perms', 'aria-hidden': 'true' },
         h('span', { class: entry.perms && entry.perms.editPositions === false ? 'perm perm--off' : 'perm perm--on' }, perms.edit), ' ',
         h('span', { class: entry.perms && entry.perms.photo ? 'perm perm--on' : 'perm perm--off' }, perms.photo)),
@@ -357,38 +377,38 @@ export function createUsersView(options) {
     if (tab === 'active') {
       const canEdit = !(entry.perms && entry.perms.editPositions === false);
       return h('tr', null, email, name,
-        cell('Templates', String(entry.templates)),
-        cell('Last sign-in', dayLabel(entry.lastSigninAt)),
+        cell('admin.users.col.templates', h('span', { dir: 'ltr' }, String(entry.templates))),
+        cell('admin.users.col.lastSignin', dayLabel(entry.lastSigninAt)),
         permsCell,
-        cell('Actions', h('div', { class: 'row-actions' },
-          button(canEdit ? 'Open templates' : 'View only', 'btn-secondary',
-            () => options.onOpenTemplates(entry), aria(canEdit ? 'Open templates of' : 'View templates of')),
-          button('Block', 'btn-secondary', () => block(entry), aria('Block')),
-          button('Change email…', 'btn-secondary', () => changeEmail(entry), aria('Change email of')),
-          button('Remove…', 'btn-danger', () => remove(entry), aria('Remove')))));
+        cell('admin.users.col.actions', h('div', { class: 'row-actions' },
+          button(t(canEdit ? 'admin.users.openTemplates' : 'admin.users.viewOnly'), 'btn-secondary',
+            () => options.onOpenTemplates(entry), aria(canEdit ? 'admin.users.aria.open' : 'admin.users.aria.view')),
+          button(t('admin.users.block'), 'btn-secondary', () => block(entry), aria('admin.users.aria.block')),
+          button(t('admin.users.changeEmailMenu'), 'btn-secondary', () => changeEmail(entry), aria('admin.users.aria.changeEmail')),
+          button(t('admin.users.removeMenu'), 'btn-danger', () => remove(entry), aria('admin.users.aria.remove')))));
     }
     return h('tr', null, email, name,
-      cell('Templates', String(entry.templates)),
-      cell('Last sign-in', dayLabel(entry.lastSigninAt)),
-      cell('Actions', h('div', { class: 'row-actions' },
-        button('Unblock', 'btn-secondary', () => unblock(entry), aria('Unblock')),
-        button('Remove…', 'btn-danger', () => remove(entry), aria('Remove')))));
+      cell('admin.users.col.templates', h('span', { dir: 'ltr' }, String(entry.templates))),
+      cell('admin.users.col.lastSignin', dayLabel(entry.lastSigninAt)),
+      cell('admin.users.col.actions', h('div', { class: 'row-actions' },
+        button(t('admin.users.unblock'), 'btn-secondary', () => unblock(entry), aria('admin.users.aria.unblock')),
+        button(t('admin.users.removeMenu'), 'btn-danger', () => remove(entry), aria('admin.users.aria.remove')))));
   }
 
   const HEADS = {
-    pending: ['Email', 'Name', 'Note', 'Requested', 'Actions'],
-    active: ['Email', 'Name', 'Templates', 'Last sign-in', 'Lets admin…', 'Actions'],
-    blocked: ['Email', 'Name', 'Templates', 'Last sign-in', 'Actions']
+    pending: ['email', 'name', 'note', 'requested', 'actions'],
+    active: ['email', 'name', 'templates', 'lastSignin', 'perms', 'actions'],
+    blocked: ['email', 'name', 'templates', 'lastSignin', 'actions']
   };
 
   function renderTable(items) {
     if (!items.length) {
-      replaceChildren(panel, h('p', { class: 'muted empty' }, EMPTY_TEXT[tab]));
+      replaceChildren(panel, h('p', { class: 'muted empty', i18n: EMPTY_TEXT[tab] }));
       return;
     }
     const table = h('table', { class: ['data-table', 'data-table--' + tab] },
-      h('caption', { class: 'sr-only' }, TAB_NAMES[tab] + ' users'),
-      h('thead', null, h('tr', null, HEADS[tab].map((t) => h('th', { scope: 'col' }, t)))),
+      h('caption', { class: 'sr-only', i18n: CAPTIONS[tab] }),
+      h('thead', null, h('tr', null, HEADS[tab].map((col) => h('th', { scope: 'col', i18n: 'admin.users.col.' + col })))),
       h('tbody', null, items.map(rowFor)));
     replaceChildren(panel, h('div', { class: 'table-wrap' }, table));
   }
@@ -405,7 +425,7 @@ export function createUsersView(options) {
     } catch (err) {
       if (mine !== loading || err.error === 'signed_out') return;
       const box = h('div', { class: 'status-region' });
-      replaceChildren(panel, box, button('Try again', 'btn-secondary', () => loadList()));
+      replaceChildren(panel, box, button(t('common.tryAgain'), 'btn-secondary', () => loadList()));
       showAdminError(box, err, { flow: 'load' });
     } finally {
       if (mine === loading) panel.removeAttribute('aria-busy');

@@ -13,9 +13,16 @@
 .auth-main {
   flex: 1 0 auto;
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
   padding: 8vh 16px 24px;
+}
+
+/* The language switch sits above the card, at its end edge. */
+.auth-main > .lang-bar {
+  width: 100%;
+  max-width: 420px;
 }
 
 .auth-card {
@@ -147,7 +154,7 @@
 
 /* A small gap after the third box makes the code easier to read. */
 .otp__box:nth-child(3) {
-  margin-right: 6px;
+  margin-inline-end: 6px;
 }
 
 .otp__box:focus {
@@ -188,13 +195,19 @@
 }
 
 .pw .input {
-  padding-right: 78px;
+  padding-inline-end: 78px;
+}
+
+/* The field reads left to right but the button sits at the page's end (left). */
+[dir="rtl"] .pw .input {
+  padding-right: 11px;
+  padding-left: 78px;
 }
 
 .pw-toggle {
   position: absolute;
   top: 50%;
-  right: 4px;
+  inset-inline-end: 4px;
   transform: translateY(-50%);
   min-width: var(--tap);
   min-height: 34px;
@@ -241,7 +254,7 @@
 
 .strength__label {
   min-width: 112px;
-  margin-left: 6px;
+  margin-inline-start: 6px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -304,12 +317,12 @@
 }
 
 .auth-done .status {
-  text-align: left;
+  text-align: start;
 }
 
 .auth-done .step-pill {
-  margin-left: auto;
-  margin-right: auto;
+  margin-inline-start: auto;
+  margin-inline-end: auto;
 }
 
 .done-icon {
@@ -340,6 +353,11 @@
 
   .auth-main {
     padding: 12px 0 8px;
+  }
+
+  .auth-main > .lang-bar {
+    max-width: none;
+    padding-inline: 16px;
   }
 
   .auth-card {

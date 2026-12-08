@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { isLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { checkPassword } from '../../public/js/shared/password-policy.js';
 import { clearFlow, codeSentBody, readFlowOrFail, startFlow } from '../auth/flows.js';
@@ -20,6 +21,7 @@ import * as directory from '../repo/directory.js';
 import { deleteUserData } from '../repo/user-data.js';
 import { monthOf, secondsToMonthEnd } from '../storage/usage.js';
 import { updateUser } from '../repo/users.js';
+import { mailLang } from '../mail/lang.js';
 import { isBool, maskEmail, validName } from '../validate.js';
 import { checkFlowCode, sendCode } from './auth.js';
 
@@ -113,16 +115,30 @@ async function getMe(ctx) {
       device: s.device, at: s.at, current: s.sid === session.sid
     })),
     activityUnread: unreadCount(items, user.activitySeenAt),
+    lang: user.lang,
     saveAllowance: await saveAllowance(ctx, user.id)
   };
 }
 
+/**
+ * Changes the name and/or the language. Nothing is written when both are
+ * already as stored, so picking the same language again costs no write.
+ */
 async function patchMe(ctx) {
-  const name = validName(ctx.body.name);
-  if (!name) invalidInput('name');
-  const saved = await updateSelf(ctx, (user) => (user.name === name ? undefined : { ...user, name }));
-  if (saved.changed) await refreshDirectory(ctx, saved.user);
-  return { ok: true, name: saved.user.name };
+  const hasName = ctx.body.name !== undefined;
+  const hasLang = ctx.body.lang !== undefined;
+  if (!hasName && !hasLang) invalidInput('name');
+  const name = hasName ? validName(ctx.body.name) : null;
+  if (hasName && !name) invalidInput('name');
+  if (hasLang && !isLang(ctx.body.lang)) invalidInput('lang');
+  const saved = await updateSelf(ctx, (user) => {
+    const next = { ...user };
+    if (hasName) next.name = name;
+    if (hasLang) next.lang = ctx.body.lang;
+    return next.name === user.name && next.lang === user.lang ? undefined : next;
+  });
+  if (saved.changed && hasName) await refreshDirectory(ctx, saved.user);
+  return hasLang ? { ok: true, name: saved.user.name, lang: saved.user.lang } : { ok: true, name: saved.user.name };
 }
 
 async function putPermissions(ctx) {
@@ -181,7 +197,7 @@ async function passwordConfirm(ctx) {
     apply: (u) => ({ ...u, passwordHash: pendingHash, passwordChangedAt: nowIso })
   });
   clearFlow(ctx, ctx.res);
-  await sendQuietly(ctx, 'password_changed', saved.email, {});
+  await sendQuietly(ctx, 'password_changed', saved.email, {}, mailLang(ctx, saved.lang, { self: true }));
   return { ok: true };
 }
 
@@ -234,7 +250,7 @@ async function deleteMe(ctx) {
     // The account is already gone; a missing audit line must not undo that.
     ctx.log.warn('audit_failed', { uid: user.id, error: err && err.name ? err.name : 'Error' });
   }
-  await sendQuietly(ctx, 'account_deleted', user.email, {});
+  await sendQuietly(ctx, 'account_deleted', user.email, {}, mailLang(ctx, user.lang, { self: true }));
   return { ok: true };
 }
 
@@ -252,7 +268,7 @@ export function registerRoutes(router) {
   const WRITE = { ...USER, userRateGroup: 'writes' };
   const PROFILE = { ...WRITE, writeBudget: 'content' };
   router.add('GET', '/me', getMe, READ);
-  router.add('PATCH', '/me', patchMe, { ...PROFILE, fields: ['name'] });
+  router.add('PATCH', '/me', patchMe, { ...PROFILE, fields: ['name', 'lang'] });
   router.add('PUT', '/me/permissions', putPermissions, { ...PROFILE, fields: ['editPositions', 'photo'] });
   router.add('POST', '/me/password/start', passwordStart, { ...WRITE, rateGroup: 'auth', fields: ['currentPassword', 'newPassword'] });
   router.add('POST', '/me/password/confirm', passwordConfirm, { ...WRITE, rateGroup: 'auth', fields: ['code'] });

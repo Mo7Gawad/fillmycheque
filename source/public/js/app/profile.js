@@ -9,9 +9,12 @@ import { confirmDialog } from '../lib/dialog.js';
 import { clear, h, replaceChildren } from '../lib/dom.js';
 import { formatCountdown } from '../lib/format.js';
 import { openFormDialog } from '../lib/form-dialog.js';
+import { onLangChange, t, tNodes, tParts } from '../lib/i18n.js';
+import { createLangSwitch } from '../lib/lang-switch.js';
 import { createOtpInput } from '../lib/otp-input.js';
 import { createPasswordField } from '../lib/password-field.js';
 import { activityTimeLabel, createNameForm, passwordChangedText, sessionsList } from '../lib/profile-common.js';
+import { localDetail } from '../lib/detail-text.js';
 import { clearFieldError, clearStatus, describeError, markFieldError, showError, showStatus } from '../lib/status.js';
 import { clearAccountKeys, forgetChequeDetails, userTag } from './device-data.js';
 import * as photoDb from './photo-db.js';
@@ -25,18 +28,25 @@ export const NOTICE_KEY = 'fmc.notice';
 /** Sections that become their own screen on a phone (#profile/<name>). */
 export const PHONE_SECTIONS = Object.freeze(['password', 'signins', 'activity']);
 
+/** A permission row: its words come from the dictionary in the page language. */
+function permission(key, labelKey, textKey) {
+  return Object.freeze({
+    key,
+    labelKey,
+    textKey,
+    get label() {
+      return t(labelKey);
+    },
+    get text() {
+      return t(textKey);
+    }
+  });
+}
+
 /** The two admin permissions, in the order and words of the design. */
 export const PERMISSIONS = Object.freeze([
-  {
-    key: 'editPositions',
-    label: 'Admin may edit my positions/sizes',
-    text: 'Lets the owner fix a misaligned template. Each change is labelled, emailed to you and can be reverted.'
-  },
-  {
-    key: 'photo',
-    label: 'Admin may view/replace my cheque photo',
-    text: 'Your photo shows your account details. With this off, the admin uses the standard cheque image.'
-  }
+  permission('editPositions', 'app.perm.edit', 'app.perm.editText'),
+  permission('photo', 'app.perm.photo', 'app.perm.photoText')
 ]);
 
 const BLOCKING = new Set(['paused', 'locked', 'rate_limited', 'too_many_codes', 'resend_wait']);
@@ -67,11 +77,11 @@ export function subViewFor(param) {
  */
 export function unreadText(n) {
   const count = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-  return count ? count + ' new' : '';
+  return count ? t('app.act.new', { n: count }) : '';
 }
 
 function quoted(name) {
-  return '“' + (name || 'a template') + '”';
+  return t('app.tpl.quoted', { text: name || t('app.act.aTemplate') });
 }
 
 /**
@@ -87,37 +97,37 @@ export function activityParts(item) {
   let detail = '';
   switch (it.action) {
     case 'support.saved_new':
-      parts = ['Added template ', { strong: name }];
-      detail = it.detail || '';
+      parts = tParts('app.act.added', { name: { strong: name } });
+      detail = localDetail(it.detail);
       break;
     case 'support.overwrote':
-      parts = ['Changed ', { strong: name }];
-      if (it.detail) parts.push(' (' + it.detail + ')');
+      parts = it.detail ? tParts('app.act.changedWith', { name: { strong: name }, changes: localDetail(it.detail) })
+        : tParts('app.act.changed', { name: { strong: name } });
       break;
     case 'support.viewed_template':
-      parts = ['Viewed template ' + name];
+      parts = [t('app.act.viewedTemplate', { name })];
       break;
     case 'support.viewed_photo':
-      parts = ['Viewed the cheque photo of ' + name];
+      parts = [t('app.act.viewedPhoto', { name })];
       break;
     case 'support.replaced_photo':
-      parts = ['Replaced the cheque photo of ', { strong: name }];
+      parts = tParts('app.act.replacedPhoto', { name: { strong: name } });
       break;
     case 'support.started':
-      parts = ['Opened your templates to help you'];
+      parts = [t('app.act.started')];
       break;
     case 'support.ended':
-      parts = ['Finished helping with your templates'];
+      parts = [t('app.act.ended')];
       break;
     case 'user.reverted_admin_change':
-      parts = ["You reverted the admin's change to " + name];
+      parts = [t('app.act.reverted', { name })];
       break;
     default:
-      parts = [it.detail || 'Admin action on your account'];
+      parts = [it.detail ? localDetail(it.detail) : t('app.act.other')];
   }
   return {
     parts,
-    note: it.note ? ' · note: “' + it.note + '”' : '',
+    note: it.note ? ' · ' + t('app.act.note', { note: it.note }) : '',
     detail,
     byUser: typeof it.action === 'string' && it.action.startsWith('user.')
   };
@@ -168,11 +178,11 @@ export function canRevertItem(item, templates, now = Date.now()) {
 export function passwordErrorParts(err) {
   const code = err && err.error;
   if (code === 'bad_password') {
-    return { kind: 'error', parts: ['The current password is wrong. Too many wrong tries pause your account for 15 minutes.'] };
+    return { kind: 'error', parts: [t('app.pw.wrongCurrent')] };
   }
-  if (code === 'flow_expired') return { kind: 'warn', parts: ['This step timed out. Click Continue to get a new code.'] };
+  if (code === 'flow_expired') return { kind: 'warn', parts: [t('app.pw.timedOut')] };
   if (code === 'invalid_input' && (err.field === 'currentPassword' || err.field === 'newPassword')) {
-    return { kind: 'error', parts: ['Check the passwords and try again.'] };
+    return { kind: 'error', parts: [t('app.pw.checkPasswords')] };
   }
   return describeError(err, { flow: 'reset' });
 }
@@ -187,9 +197,9 @@ export function passwordErrorParts(err) {
 export function deleteErrorParts(err) {
   const code = err && err.error;
   if (code === 'bad_password') {
-    return { kind: 'error', parts: ['That password is not right, so nothing was deleted. Too many wrong tries pause your account for 15 minutes.'] };
+    return { kind: 'error', parts: [t('app.del.wrongPassword')] };
   }
-  if (code === 'invalid_input') return { kind: 'error', parts: ['Type DELETE and your password, then try again.'] };
+  if (code === 'invalid_input') return { kind: 'error', parts: [t('app.del.checkFields', { word: DELETE_WORD })] };
   return passwordErrorParts(err);
 }
 
@@ -222,9 +232,10 @@ function setUnread(n) {
   if (view.deps && view.deps.setUnread) view.deps.setUnread(view.unread);
 }
 
+// `title` is a dictionary key.
 function card(id, title, extra, ...children) {
   return h('section', { class: ['card', 'pf-card', extra], id, 'aria-labelledby': id + '-title' },
-    h('h2', { class: 'pf-card__title', id: id + '-title', tabindex: '-1' }, title),
+    h('h2', { class: 'pf-card__title', id: id + '-title', tabindex: '-1' }, h('span', { i18n: title })),
     children);
 }
 
@@ -240,41 +251,45 @@ function profileCard(me) {
       view.me = { ...view.me, name: value };
     }
   });
-  return card('pf-profile', 'Profile', 'pf-main',
+  return card('pf-profile', 'admin.profile.title', 'pf-main',
     name.element,
     h('div', { class: 'field pf-ro' },
-      h('label', { class: 'label', for: 'pf-email' }, h('span', { class: 'only-wide' }, 'Email (your sign-in)'), h('span', { class: 'only-narrow' }, 'Email')),
+      h('label', { class: 'label', for: 'pf-email' }, h('span', { class: 'only-wide', i18n: 'app.profile.email' }), h('span', { class: 'only-narrow', i18n: 'app.profile.emailShort' })),
       h('div', { class: 'pf-ro__box' },
         h('span', { class: 'pf-ro__lock', 'aria-hidden': 'true' }, '🔒'),
-        h('input', { class: 'input pf-ro__input', id: 'pf-email', type: 'email', readOnly: true, value: me.email, 'aria-describedby': 'pf-email-hint' })),
+        h('input', { class: 'input pf-ro__input', id: 'pf-email', type: 'email', dir: 'ltr', readOnly: true, value: me.email, 'aria-describedby': 'pf-email-hint' })),
       h('p', { class: 'hint', id: 'pf-email-hint' },
-        h('span', { class: 'only-wide' }, 'To change your email, contact the admin.'),
-        h('span', { class: 'only-narrow' }, 'To change it, contact the admin.'))));
+        h('span', { class: 'only-wide', i18n: 'app.profile.emailHint' }),
+        h('span', { class: 'only-narrow', i18n: 'app.profile.emailHintShort' }))),
+    // The language of the pages and of the emails sent to this account.
+    h('div', { class: 'field pf-lang' },
+      createLangSwitch({ compact: true }),
+      h('p', { class: 'hint', i18n: 'app.profile.langHint' })));
 }
 
 // ---------- Password card ----------
 
 function passwordCard(me) {
   const status = h('div', { class: 'status-region', id: 'pf-pw-status' });
-  const current = createPasswordField({ id: 'pf-current', label: 'Current password', autocomplete: 'current-password' });
+  const current = createPasswordField({ id: 'pf-current', label: 'admin.profile.currentPassword', autocomplete: 'current-password' });
   const next = createPasswordField({
-    id: 'pf-new', label: 'New password', autocomplete: 'new-password', withRules: true,
+    id: 'pf-new', label: 'auth.newPassword', autocomplete: 'new-password', withRules: true,
     emailGetter: () => (view.me ? view.me.email : ''),
     onInput: () => confirm.refresh()
   });
-  const confirm = createPasswordField({ id: 'pf-confirm', label: 'Confirm new password', autocomplete: 'new-password', matchWith: next });
-  const submit = h('button', { class: 'btn btn-primary', type: 'submit', 'aria-describedby': 'pf-pw-next' }, 'Continue');
+  const confirm = createPasswordField({ id: 'pf-confirm', label: 'admin.confirmNewPassword', autocomplete: 'new-password', matchWith: next });
+  const submit = h('button', { class: 'btn btn-primary', type: 'submit', 'aria-describedby': 'pf-pw-next', i18n: 'common.continue' });
   // Lets password managers file the new password under the right account.
   const username = h('input', { type: 'email', autocomplete: 'username', value: me.email, hidden: true, readOnly: true, tabindex: '-1' });
   const form = h('form', { class: 'pf-pw', novalidate: true },
     username, current.element, next.element, confirm.element, status,
-    h('div', { class: 'pf-actions' }, submit, h('span', { class: 'muted small', id: 'pf-pw-next' }, "Next: we'll email you a code to confirm.")));
+    h('div', { class: 'pf-actions' }, submit, h('span', { class: 'muted small', id: 'pf-pw-next', i18n: 'app.pw.next' })));
   const doneStatus = h('div', { class: 'status-region', id: 'pf-pw-done-status' });
-  const back = h('button', { class: 'btn btn-sm', type: 'button' }, 'Back to profile');
+  const back = h('button', { class: 'btn btn-sm', type: 'button', i18n: 'app.pw.backToProfile' });
   const done = h('div', { class: 'pf-pw-done', hidden: true }, doneStatus, back);
   const changed = h('span', { class: 'muted pf-card__note' }, passwordChangedText(me.passwordChangedAt) ? ' · ' + passwordChangedText(me.passwordChangedAt) : '');
 
-  const section = card('pf-password', 'Password', 'pf-sub', form, done);
+  const section = card('pf-password', 'auth.signin.password', 'pf-sub', form, done);
   section.dataset.sub = 'password';
   section.querySelector('.pf-card__title').append(changed);
 
@@ -309,7 +324,7 @@ function passwordCard(me) {
     if (submit.disabled) return;
     for (const f of [current, next, confirm]) clearFieldError(f.input);
     if (!current.value()) {
-      const msg = showStatus(status, 'error', 'Enter your current password.');
+      const msg = showStatus(status, 'error', t('app.pw.enterCurrent'));
       markFieldError(current.input, msg);
       current.focus();
       return;
@@ -319,14 +334,14 @@ function passwordCard(me) {
       return;
     }
     if (!confirm.matches()) {
-      const msg = showStatus(status, 'error', "The new passwords don't match.");
+      const msg = showStatus(status, 'error', t('app.pw.noMatch'));
       confirm.setInvalid(true);
       markFieldError(confirm.input, msg);
       confirm.focus();
       return;
     }
     if (next.value() === current.value()) {
-      const msg = showStatus(status, 'error', 'Choose a new password that is different from the current one.');
+      const msg = showStatus(status, 'error', t('admin.profile.samePassword'));
       markFieldError(next.input, msg);
       next.focus();
       return;
@@ -368,16 +383,16 @@ function passwordCard(me) {
       resetForm();
       form.hidden = true;
       done.hidden = false;
-      const msg = showStatus(doneStatus, 'ok', 'Password changed. Your other devices were signed out and we emailed you a confirmation.');
+      const msg = showStatus(doneStatus, 'ok', t('app.pw.changed'));
       msg.tabIndex = -1;
       msg.focus();
       refreshMe();
     } else if (result === 'expired') {
       fail(null, { error: 'flow_expired' });
     } else if (result === 'blocked') {
-      showStatus(status, 'warn', 'Nothing was changed. Try again later.');
+      showStatus(status, 'warn', t('app.pw.blocked'));
     } else {
-      showStatus(status, 'info', 'Your password was not changed.');
+      showStatus(status, 'info', t('app.pw.notChanged'));
     }
     if (result !== true) current.focus();
   });
@@ -400,9 +415,9 @@ function confirmCodeDialog(answer) {
   let ended = false;
   let blocked = false;
   const timer = h('p', { class: 'timer', id: 'pf-code-timer', 'aria-live': 'off' });
-  const resend = h('button', { class: 'btn-link pf-resend', type: 'button' }, 'Resend code');
-  const lead = h('p', { id: 'pf-code-lead' }, 'Enter the code we emailed to ', h('b', null, answer.masked || 'your email'),
-    ' to finish changing your password.');
+  const resend = h('button', { class: 'btn-link pf-resend', type: 'button' }, t('auth.code.resend'));
+  const lead = h('p', { id: 'pf-code-lead', i18n: 'app.pw.codeLead' },
+    answer.masked ? h('b', { 'data-slot': 'email', dir: 'ltr' }, answer.masked) : h('b', { 'data-slot': 'email', i18n: 'app.pw.yourEmail' }));
   const slot = h('div', { class: 'pf-otp' });
 
   function stopTimers() {
@@ -418,14 +433,15 @@ function confirmCodeDialog(answer) {
     ended = false;
     timer.classList.remove('is-expired');
     expiry = startCountdown(timing.expiresIn || 300, (left) => {
-      replaceChildren(timer, h('span', { 'aria-hidden': 'true' }, '⏱ '), 'Code expires in ', h('b', null, formatCountdown(left)));
+      replaceChildren(timer, h('span', { 'aria-hidden': 'true' }, '⏱ '),
+        tNodesTime('auth.code.expiresIn', formatCountdown(left)));
     }, () => {
       showError(ui.status, 'code_expired', { flow: 'reset' });
-      endCode('Code expired.', ui);
+      endCode(t('auth.code.expired'), ui);
     });
     resendWait = startCountdown(timing.resendIn === undefined ? 60 : timing.resendIn, (left) => {
       resend.disabled = left > 0;
-      resend.textContent = left > 0 ? 'Resend code in ' + formatCountdown(left) : 'Resend code';
+      resend.textContent = left > 0 ? t('auth.code.resendIn', { time: formatCountdown(left) }) : t('auth.code.resend');
     });
   }
 
@@ -438,18 +454,18 @@ function confirmCodeDialog(answer) {
     timer.textContent = text;
     if (!resendWait || resendWait.left() === 0) {
       resend.disabled = false;
-      resend.textContent = 'Send a new code';
+      resend.textContent = t('auth.code.sendNew');
     }
     ui.refresh();
   }
 
   return openFormDialog({
-    title: 'Change password · confirm',
+    title: t('app.pw.confirmTitle'),
     body: [lead, slot, timer, h('p', { class: 'pf-resend-row' }, resend)],
-    submitLabel: 'Confirm',
+    submitLabel: t('adminSetup.confirm'),
     canSubmit: () => !ended && !blocked,
     onOpen(ui) {
-      otp = createOtpInput({ label: '6-digit code', describedBy: 'pf-code-lead', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
+      otp = createOtpInput({ label: 'auth.code.label', describedBy: 'pf-code-lead', onComplete: () => ui.dialog.querySelector('form').requestSubmit() });
       slot.appendChild(otp.element);
       startTimers(answer, ui);
       resend.addEventListener('click', async () => {
@@ -462,7 +478,7 @@ function confirmCodeDialog(answer) {
           otp.setDisabled(false);
           startTimers(timing, ui);
           ui.refresh();
-          showStatus(ui.status, 'ok', 'A new code is on its way. It can take a minute; check Spam too.');
+          showStatus(ui.status, 'ok', t('auth.code.newSent'));
           otp.focus();
         } catch (err) {
           if (err.error === 'flow_expired') {
@@ -478,7 +494,7 @@ function confirmCodeDialog(answer) {
           if (BLOCKING.has(err.error)) {
             if (resendWait) resendWait.stop();
             resendWait = null;
-            resend.textContent = ended ? 'Send a new code' : 'Resend code';
+            resend.textContent = t(ended ? 'auth.code.sendNew' : 'auth.code.resend');
             holdButton(resend, err.retryAfter || 60);
           }
         } finally {
@@ -507,16 +523,16 @@ function confirmCodeDialog(answer) {
           case 'code_cancelled':
             showError(ui.status, err, { flow: 'reset' });
             otp.setError(true);
-            endCode('Code cancelled.', ui);
+            endCode(t('auth.code.cancelled'), ui);
             return false;
           case 'code_expired':
             showError(ui.status, err, { flow: 'reset' });
-            endCode('Code expired.', ui);
+            endCode(t('auth.code.expired'), ui);
             return false;
           case 'paused':
           case 'locked': {
             const { kind, parts } = describeError(err, { flow: 'reset' });
-            showStatus(ui.status, kind, [...parts, ' Cancel and try again later.']);
+            showStatus(ui.status, kind, [...parts, ' ', t('admin.stepup.tryLater')]);
             blocked = true;
             otp.setDisabled(true);
             resend.disabled = true;
@@ -544,19 +560,19 @@ function confirmCodeDialog(answer) {
 function signinsCard(me) {
   const listSlot = h('div', { class: 'pf-list-slot' }, sessionsList(me.sessions));
   const status = h('div', { class: 'status-region', id: 'pf-signins-status' });
-  const button = h('button', { class: 'btn', type: 'button', 'aria-describedby': 'pf-logoutall-note', onClick: () => logoutEverywhere(status) },
-    'Log out everywhere');
-  const section = card('pf-signins', 'Recent sign-ins', 'pf-sub', listSlot, status,
-    h('div', { class: 'pf-actions' }, button, h('span', { class: 'muted small', id: 'pf-logoutall-note' }, 'Signs out every device, this one too.')));
+  const button = h('button', { class: 'btn', type: 'button', 'aria-describedby': 'pf-logoutall-note', onClick: () => logoutEverywhere(status),
+    i18n: 'admin.profile.logoutAll' });
+  const section = card('pf-signins', 'admin.profile.signins', 'pf-sub', listSlot, status,
+    h('div', { class: 'pf-actions' }, button, h('span', { class: 'muted small', id: 'pf-logoutall-note', i18n: 'admin.profile.logoutAllNote' })));
   section.dataset.sub = 'signins';
   return { section, listSlot };
 }
 
 async function logoutEverywhere(status) {
   const ok = await confirmDialog({
-    title: 'Log out everywhere?',
-    body: 'Signs out every device, this one too. You will need your password and an emailed code to sign in again.',
-    confirmLabel: 'Log out everywhere'
+    title: t('admin.profile.logoutAllTitle'),
+    body: t('app.profile.logoutAllText'),
+    confirmLabel: t('admin.profile.logoutAll')
   });
   if (!ok) return;
   try {
@@ -593,7 +609,7 @@ function permissionsCard(me) {
   function paint(key) {
     const sw = switches[key];
     sw.button.setAttribute('aria-checked', perms[key] ? 'true' : 'false');
-    sw.state.textContent = perms[key] ? 'On' : 'Off';
+    sw.state.textContent = t(perms[key] ? 'app.photo.on' : 'app.photo.off');
   }
 
   async function toggle(key) {
@@ -611,7 +627,7 @@ function permissionsCard(me) {
         perms.editPositions = !!answer.perms.editPositions;
         perms.photo = !!answer.perms.photo;
       }
-      showStatus(status, 'ok', 'Saved');
+      showStatus(status, 'ok', t('common.saved'));
     } catch (err) {
       // Put the switch back: nothing was saved.
       perms[key] = before;
@@ -627,7 +643,7 @@ function permissionsCard(me) {
 
   const rows = PERMISSIONS.map((p) => {
     const id = 'pf-perm-' + p.key;
-    const state = h('span', { class: 'switch__state', 'aria-hidden': 'true' }, perms[p.key] ? 'On' : 'Off');
+    const state = h('span', { class: 'switch__state', 'aria-hidden': 'true' }, t(perms[p.key] ? 'app.photo.on' : 'app.photo.off'));
     const button = h('button', {
       class: 'switch', type: 'button', role: 'switch', id,
       'aria-checked': perms[p.key] ? 'true' : 'false',
@@ -638,18 +654,22 @@ function permissionsCard(me) {
     switches[p.key] = { button, state };
     return h('div', { class: 'swrow pf-swrow' }, button,
       h('div', null,
-        h('b', { class: 'swrow__label', id: id + '-label' }, p.label),
-        h('p', { class: 'muted small swrow__text pf-swrow__text', id: id + '-text' }, p.text)));
+        h('b', { class: 'swrow__label', id: id + '-label', i18n: p.labelKey }),
+        h('p', { class: 'muted small swrow__text pf-swrow__text', id: id + '-text', i18n: p.textKey })));
   });
-  return card('pf-perms', 'What the admin may do with my account', 'pf-main', rows, status);
+  // The On/Off words are drawn here, not bound: word them again on a change.
+  onLangChange(() => {
+    for (const k of Object.keys(switches)) if (switches[k].button.isConnected) paint(k);
+  });
+  return card('pf-perms', 'app.perm.title', 'pf-main', rows, status);
 }
 
 // ---------- Admin activity ----------
 
 function activityCard() {
   const status = h('div', { class: 'status-region', id: 'pf-activity-status' });
-  const list = h('div', { class: 'pf-activity-list', 'aria-busy': 'true' }, h('p', { class: 'muted', role: 'status' }, 'Loading…'));
-  const section = card('pf-activity', 'Admin activity on my account', 'pf-sub', status, list);
+  const list = h('div', { class: 'pf-activity-list', 'aria-busy': 'true' }, h('p', { class: 'muted', role: 'status', i18n: 'common.loading' }));
+  const section = card('pf-activity', 'app.act.title', 'pf-sub', status, list);
   section.dataset.sub = 'activity';
   view.els.activityStatus = status;
   view.els.activityList = list;
@@ -678,6 +698,7 @@ async function loadActivity() {
     }
   }
   setUnread(Number(answer.unread) || 0);
+  view.els.activityData = { items, index };
   renderActivity(items, index);
   view.els.activityReady = true;
   watchSeen();
@@ -687,7 +708,7 @@ function renderActivity(items, index) {
   const list = view.els.activityList;
   list.setAttribute('aria-busy', 'false');
   if (!items.length) {
-    replaceChildren(list, h('p', { class: 'muted' }, 'Nothing yet. When the admin opens or changes your templates, it shows here.'));
+    replaceChildren(list, h('p', { class: 'muted', i18n: 'app.act.empty' }));
     return;
   }
   const fresh = newItemIndexes(items, view.unread);
@@ -700,17 +721,17 @@ function renderActivity(items, index) {
     if (view.deps && view.deps.templates && canRevertItem(item, index, now)) {
       revert = h('button', {
         class: 'btn-link pf-revert', type: 'button', disabled: !writable,
-        'aria-label': 'Revert the admin change to ' + quoted(item.templateName),
+        'aria-label': t('app.act.revertLabel', { name: quoted(item.templateName) }),
         onClick: async () => {
           const done = await view.deps.templates.revert(item.templateId, { msgEl: view.els.activityStatus });
           if (done) loadActivity();
         }
-      }, 'Revert');
+      }, t('app.act.revert'));
     }
     return h('li', { class: 'pf-activity__item' },
       h('span', { class: 'muted pf-activity__time' }, activityTimeLabel(item.at, now)),
       h('span', { class: 'pf-activity__main' },
-        fresh.has(i) ? [h('span', { class: 'badge badge--warn' }, 'New'), ' '] : null,
+        fresh.has(i) ? [h('span', { class: 'badge badge--warn' }, t('app.act.newBadge')), ' '] : null,
         text,
         revert ? [' ', revert] : null,
         detail ? h('span', { class: 'muted small pf-activity__detail' }, detail) : null));
@@ -774,29 +795,30 @@ function watchSeen() {
 
 function dangerCard() {
   const button = h('button', { class: 'btn btn-danger pf-danger__btn', type: 'button', 'aria-describedby': 'pf-danger-note', onClick: deleteAccount },
-    h('span', { class: 'only-wide' }, 'Delete my account and all data…'),
-    h('span', { class: 'only-narrow' }, 'Delete my account…'));
-  return h('section', { class: 'card pf-card pf-danger pf-main', id: 'pf-danger', 'aria-label': 'Delete account' },
+    h('span', { class: 'only-wide', i18n: 'app.del.button' }),
+    h('span', { class: 'only-narrow', i18n: 'app.del.buttonShort' }));
+  return h('section', { class: 'card pf-card pf-danger pf-main', id: 'pf-danger', i18nAttr: { 'aria-label': 'app.del.region' } },
     h('div', { class: 'pf-actions' }, button,
-      h('span', { class: 'muted small', id: 'pf-danger-note' }, "Removes templates, stored photos and your sign-in. Can't be undone.")));
+      h('span', { class: 'muted small', id: 'pf-danger-note', i18n: 'app.del.note' })));
 }
 
 async function deleteAccount() {
   const input = h('input', {
-    class: 'input pf-delete-input', id: 'pf-delete-confirm', type: 'text', autocomplete: 'off', autocapitalize: 'characters',
+    class: 'input pf-delete-input', id: 'pf-delete-confirm', type: 'text', dir: 'ltr', autocomplete: 'off', autocapitalize: 'characters',
     spellcheck: 'false', maxlength: '20'
   });
-  const password = createPasswordField({ id: 'pf-delete-password', label: 'Current password', autocomplete: 'current-password' });
+  const password = createPasswordField({ id: 'pf-delete-password', label: 'admin.profile.currentPassword', autocomplete: 'current-password' });
   const deleted = await openFormDialog({
-    title: 'Delete your account and all data?',
+    title: t('app.del.title'),
     body: [
-      h('p', null, 'This removes your templates, photos kept in your account and your sign-in. Your photos and drafts on this device are cleared too; other accounts on this browser keep theirs.'),
-      h('label', { class: 'label', for: 'pf-delete-confirm' }, 'Type ', h('b', null, DELETE_WORD), ' to confirm'),
+      h('p', { i18n: 'app.del.text' }),
+      // The word stays DELETE in every language: the server checks it.
+      h('label', { class: 'label', for: 'pf-delete-confirm', i18n: 'app.del.typeWord' }, h('b', { 'data-slot': 'word', dir: 'ltr', lang: 'en' }, DELETE_WORD)),
       input,
-      h('p', { class: 'muted small', id: 'pf-delete-password-note' }, 'Enter your current password to confirm it is you.'),
+      h('p', { class: 'muted small', id: 'pf-delete-password-note', i18n: 'app.del.passwordNote' }),
       password.element
     ],
-    submitLabel: 'Delete everything',
+    submitLabel: t('app.del.submit'),
     submitKind: 'danger',
     initialFocus: input,
     canSubmit: () => deleteGateOk(input.value) && password.value().length > 0,
@@ -852,11 +874,11 @@ function phoneRows() {
   const badge = h('span', { class: 'badge badge--warn pf-rows__badge', hidden: true });
   view.els.rowBadge = badge;
   const row = (sub, label, extra) => h('a', { class: 'pf-rows__item', href: '#profile/' + sub },
-    h('span', { class: 'pf-rows__label' }, label), extra || null, h('span', { class: 'pf-rows__chev', 'aria-hidden': 'true' }, '›'));
-  return h('nav', { class: 'card pf-rows only-narrow pf-main', 'aria-label': 'More settings' },
-    row('password', 'Change password'),
-    row('signins', 'Recent sign-ins'),
-    row('activity', 'Admin activity', badge));
+    h('span', { class: 'pf-rows__label', i18n: label }), extra || null, h('span', { class: 'pf-rows__chev icon-dir', 'aria-hidden': 'true' }, '›'));
+  return h('nav', { class: 'card pf-rows only-narrow pf-main', i18nAttr: { 'aria-label': 'app.profile.more' } },
+    row('password', 'admin.profile.changePassword'),
+    row('signins', 'admin.profile.signins'),
+    row('activity', 'app.profile.activityRow', badge));
 }
 
 function applySub(param, focus) {
@@ -900,12 +922,13 @@ async function refreshMe() {
 
 function renderPage(me) {
   const pageStatus = h('div', { class: 'status-region', id: 'pf-page-status' });
-  const title = h('h1', { id: 'profile-title', class: 'pf-title', tabindex: '-1' }, 'Profile and settings');
-  const back = h('a', { class: 'pf-back only-narrow', href: '#profile' }, '‹ Profile');
+  const title = h('h1', { id: 'profile-title', class: 'pf-title', tabindex: '-1', i18n: 'app.profile.title' });
+  const back = h('a', { class: 'pf-back only-narrow', href: '#profile' },
+    h('span', { class: 'icon-dir', 'aria-hidden': 'true' }, '‹ '), h('span', { i18n: 'admin.profile.title' }));
   const pw = passwordCard(me);
   const signins = signinsCard(me);
-  const phoneLogout = h('button', { class: 'btn btn-block only-narrow pf-main pf-phone-logout', type: 'button', onClick: () => logoutEverywhere(pageStatus) },
-    'Log out everywhere');
+  const phoneLogout = h('button', { class: 'btn btn-block only-narrow pf-main pf-phone-logout', type: 'button', onClick: () => logoutEverywhere(pageStatus),
+    i18n: 'admin.profile.logoutAll' });
   const page = h('div', { class: 'profile', 'data-sub': '' },
     back, title, pageStatus,
     h('div', { class: 'pf-grid' },
@@ -923,12 +946,12 @@ function renderFailure(err) {
   const retry = h('button', { class: 'btn btn-sm', type: 'button', onClick: () => {
     view.rendered = false;
     showProfile(view.deps);
-  } }, 'Try again');
+  }, i18n: 'common.tryAgain' });
   const status = h('div', { class: 'status-region' });
   replaceChildren(view.root, h('div', { class: 'card' },
-    h('h1', { id: 'profile-title', tabindex: '-1' }, 'Profile and settings'),
+    h('h1', { id: 'profile-title', tabindex: '-1', i18n: 'app.profile.title' }),
     status, retry,
-    h('p', { class: 'list-back' }, h('a', { href: '#main' }, '← Back to printing'))));
+    h('p', { class: 'list-back' }, h('a', { href: '#main' }, h('span', { class: 'icon-dir', 'aria-hidden': 'true' }, '← '), h('span', { i18n: 'app.main.backToPrinting' })))));
   showError(status, err);
 }
 
@@ -985,7 +1008,27 @@ export function leaveProfile() {
   view.els = {};
   if (view.root) {
     replaceChildren(view.root, h('div', { class: 'card' },
-      h('h1', { id: 'profile-title', tabindex: '-1' }, 'Profile and settings'),
-      h('p', { class: 'muted', role: 'status' }, 'Loading…')));
+      h('h1', { id: 'profile-title', tabindex: '-1', i18n: 'app.profile.title' }),
+      h('p', { class: 'muted', role: 'status', i18n: 'common.loading' })));
   }
 }
+
+/** The code timer line: "Code expires in <b>4:59</b>". */
+function tNodesTime(key, time) {
+  return tNodes(key, { time: h('b', { dir: 'ltr' }, time) });
+}
+
+// Lists built from data (activity, sign-ins, unread badge) are worded again
+// after a language change; typed passwords are kept.
+onLangChange(() => {
+  if (!view.rendered) return;
+  setUnread(view.unread);
+  if (view.els.activityData) renderActivity(view.els.activityData.items, view.els.activityData.index);
+  if (view.me) {
+    if (view.els.signinsList) replaceChildren(view.els.signinsList, sessionsList(view.me.sessions));
+    if (view.els.pwChanged) {
+      const text = passwordChangedText(view.me.passwordChangedAt);
+      view.els.pwChanged.textContent = text ? ' · ' + text : '';
+    }
+  }
+});

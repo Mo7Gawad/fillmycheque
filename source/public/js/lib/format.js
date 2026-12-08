@@ -3,7 +3,9 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+import { formatNumber, t } from './i18n.js';
+
+export { formatNumber };
 
 function wholeSeconds(seconds) {
   const n = Number(seconds);
@@ -28,12 +30,23 @@ export function formatCountdown(seconds) {
  */
 export function formatDuration(seconds) {
   const s = wholeSeconds(seconds);
-  if (s < 60) return s + ' s';
-  const minutes = Math.ceil(s / 60);
-  if (minutes < 60) return minutes + ' min';
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest ? hours + ' h ' + rest + ' min' : hours + ' h';
+  if (s < 60) return t('fmt.dur.s', { count: s });
+  return formatMinutes(Math.ceil(s / 60));
+}
+
+/**
+ * Short duration of whole minutes: "12 min", "2 h", "1 h 5 min".
+ * The count picks the plural form, so Arabic reads "3 دقائق", not "3 دقيقة".
+ * @param {number} minutes
+ * @returns {string}
+ */
+export function formatMinutes(minutes) {
+  const m = Math.max(0, Math.floor(Number(minutes) || 0));
+  if (m < 60) return t('fmt.dur.min', { count: m });
+  const hours = Math.floor(m / 60);
+  const rest = m % 60;
+  const h = { key: 'fmt.dur.h', args: { count: hours } };
+  return rest ? t('fmt.dur.hMin', { h, min: { key: 'fmt.dur.min', args: { count: rest } } }) : t(h.key, h.args);
 }
 
 /**
@@ -42,7 +55,7 @@ export function formatDuration(seconds) {
  * @returns {string}
  */
 export function formatIn(seconds) {
-  return 'in ' + formatDuration(seconds);
+  return t('fmt.in', { time: formatDuration(seconds) });
 }
 
 /**
@@ -53,13 +66,14 @@ export function formatIn(seconds) {
  */
 export function durationWords(seconds) {
   const s = wholeSeconds(seconds);
-  if (s < 60) return 'less than a minute';
+  if (s < 60) return t('fmt.words.underMinute');
   const minutes = Math.ceil(s / 60);
-  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-  if (minutes < 60) return plural(minutes, 'minute');
+  const mins = (n) => t('fmt.words.minutes', { count: n });
+  const hrs = (n) => t('fmt.words.hours', { count: n });
+  if (minutes < 60) return mins(minutes);
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
-  return rest ? plural(hours, 'hour') + ' ' + plural(rest, 'minute') : plural(hours, 'hour');
+  return rest ? t('fmt.words.hoursMinutes', { hours: hrs(hours), minutes: mins(rest) }) : hrs(hours);
 }
 
 /**
@@ -72,12 +86,13 @@ export function waitWords(seconds) {
   const s = wholeSeconds(seconds);
   if (s < 24 * 60 * 60) return durationWords(s);
   const days = Math.ceil(s / (24 * 60 * 60));
-  return days + (days === 1 ? ' day' : ' days');
+  return t('fmt.words.days', { count: days });
 }
 
 /**
  * Short date "7 Dec"; the year is added when it differs from `now`'s year.
- * Uses the browser's local time zone.
+ * Uses the browser's local time zone. The month is a word in every
+ * language and the digits stay Western, so the date is never ambiguous.
  * @param {Date|string|number} value
  * @param {Date|number} [now]
  * @returns {string} empty for an invalid date
@@ -86,8 +101,11 @@ export function formatDate(value, now = Date.now()) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const current = now instanceof Date ? now : new Date(now);
-  const text = date.getDate() + ' ' + MONTHS[date.getMonth()];
-  return date.getFullYear() === current.getFullYear() ? text : text + ' ' + date.getFullYear();
+  const day = String(date.getDate());
+  const month = t('fmt.month.' + date.getMonth());
+  return date.getFullYear() === current.getFullYear()
+    ? t('fmt.date.short', { day, month })
+    : t('fmt.date.long', { day, month, year: String(date.getFullYear()) });
 }
 
 /**

@@ -5,23 +5,22 @@
 
 import { LIMITS } from '../shared/limits.js';
 import { durationWords, formatDuration, waitWords } from './format.js';
+import { t, tParts } from './i18n.js';
 
 /** Icon glyph shown before the words of each kind of message. */
 export const STATUS_ICONS = Object.freeze({ ok: '✓', warn: '⚠', error: '✕', info: 'ℹ', neutral: '⦸' });
 
-const FIELD_TEXT = {
-  email: 'Enter a valid email address.',
-  name: 'Enter your name (up to 60 characters).',
-  note: 'The note can be up to 140 characters.',
-  code: 'Enter the 6-digit code from the email.',
-  password: 'Enter your password.'
+// Dictionary keys of the validation message of each field.
+const FIELD_KEYS = {
+  email: 'field.email',
+  name: 'field.name',
+  note: 'field.note',
+  code: 'field.code',
+  password: 'field.password'
 };
 
 const strong = (text) => ({ strong: text });
-
-function triesLeftText(n) {
-  return n === 1 ? '1 try left' : n + ' tries left';
-}
+const message = (kind, key, params) => ({ kind, parts: tParts(key, params) });
 
 /**
  * Turns an API error into the words shown to people. Parts are strings or
@@ -33,76 +32,60 @@ function triesLeftText(n) {
 export function describeError(err, context = {}) {
   const e = typeof err === 'string' ? { error: err } : err || {};
   const wait = e.retryAfter;
+  const flow = context.flow === 'setup' || context.flow === 'reset';
   switch (e.error) {
     case 'bad_credentials':
-      return { kind: 'error', parts: ['Email or password is wrong.'] };
+      return message('error', 'err.badCredentials');
     case 'bad_code':
       if (Number.isFinite(e.triesLeft)) {
-        return { kind: 'error', parts: ["That code didn't work. ", strong(triesLeftText(e.triesLeft)), ' for this code.'] };
+        return message('error', 'err.badCode.tries', { tries: strong(t('err.badCode.triesLeft', { count: e.triesLeft })) });
       }
-      return { kind: 'error', parts: ["That code didn't work. Check the latest email and try again."] };
+      return message('error', 'err.badCode');
     case 'code_cancelled':
       return context.flow && context.flow !== 'signin'
-        ? { kind: 'error', parts: ['This code is cancelled after too many tries. Send a new code to try again.'] }
-        : { kind: 'error', parts: ['This code is cancelled after too many tries. Sign in again to get a new one.'] };
+        ? message('error', 'err.codeCancelled.flow')
+        : message('error', 'err.codeCancelled.signin');
     case 'code_expired':
-      return { kind: 'warn', parts: ['This code has expired. Codes last 5 minutes.'] };
+      return message('warn', 'err.codeExpired');
     case 'paused': {
       const pause = strong(durationWords(wait === undefined ? 900 : wait));
       // Setup and reset are not a sign-in, so their wording leaves it out.
-      return context.flow === 'setup' || context.flow === 'reset'
-        ? { kind: 'error', parts: ['Too many wrong attempts. Try again in ', pause, '.'] }
-        : { kind: 'error', parts: ['Too many wrong attempts. Sign-in is paused for ', pause, '.'] };
+      return flow ? message('error', 'err.paused.flow', { wait: pause }) : message('error', 'err.paused.signin', { wait: pause });
     }
     case 'locked': {
       const lock = strong(formatDuration(wait === undefined ? 3600 : wait));
-      const lead = context.flow === 'setup' || context.flow === 'reset'
-        ? ['Your account is locked for ', lock]
-        : ['Sign-in is locked for ', lock];
-      return {
-        kind: 'error',
-        parts: [...lead, ' after too many wrong attempts. We emailed you a warning.',
-          " Wasn't you? The email explains how to change your password."]
-      };
+      return flow ? message('error', 'err.locked.flow', { wait: lock }) : message('error', 'err.locked.signin', { wait: lock });
     }
     case 'too_many_codes':
-      return { kind: 'error', parts: ['Too many codes requested. Try again in ', strong(formatDuration(wait || 60)), '.'] };
+      return message('error', 'err.tooManyCodes', { wait: strong(formatDuration(wait || 60)) });
     case 'resend_wait':
-      return { kind: 'info', parts: ['A code was sent a moment ago. You can get a new one in ', strong(formatDuration(wait || 60)), '.'] };
+      return message('info', 'err.resendWait', { wait: strong(formatDuration(wait || 60)) });
     case 'mail_unavailable':
-      return { kind: 'error', parts: ["We couldn't send the email right now. Try again in a few minutes."] };
+      return message('error', 'err.mailUnavailable');
     case 'rate_limited': {
-      const kept = context.flow === 'save' ? ' Your changes are still here and kept on this device.' : '';
+      const save = context.flow === 'save';
       if (e.scope === 'month') {
-        return {
-          kind: 'warn',
-          parts: ["You've used this month's save allowance for your account. Saving starts again in ",
-            strong(waitWords(wait || 24 * 60 * 60)), '. Printing still works.' + kept]
-        };
+        return message('warn', save ? 'err.rateLimited.month.save' : 'err.rateLimited.month',
+          { wait: strong(waitWords(wait || 24 * 60 * 60)) });
       }
-      return { kind: 'error', parts: ['Too many requests in a short time. Please wait ', strong(waitWords(wait || 60)), ' and try again.' + kept] };
+      return message('error', save ? 'err.rateLimited.save' : 'err.rateLimited', { wait: strong(waitWords(wait || 60)) });
     }
     case 'offline':
-      return { kind: 'neutral', parts: ["You're offline. Check your connection and try again."] };
+      return message('neutral', 'err.offline');
     case 'service_paused':
-      return {
-        kind: 'warn',
-        parts: ['Saving is paused until next month (free limit reached). Printing still works and your changes are kept on this device.']
-      };
+      return message('warn', 'err.servicePaused');
     case 'signed_out':
-      return { kind: 'warn', parts: ["You've been signed out. Sign in again to save templates. What you typed is still here."] };
+      return message('warn', 'err.signedOut');
     case 'flow_expired':
-      return context.flow === 'signin'
-        ? { kind: 'warn', parts: ['Your sign-in timed out. Enter your password again to get a new code.'] }
-        : { kind: 'warn', parts: ['This step timed out. Enter your email again to get a new code.'] };
+      return context.flow === 'signin' ? message('warn', 'err.flowExpired.signin') : message('warn', 'err.flowExpired.flow');
     case 'weak_password':
-      return { kind: 'error', parts: ["This password doesn't meet the rules below."] };
+      return message('error', 'err.weakPassword');
     case 'invalid_input':
-      return { kind: 'error', parts: [FIELD_TEXT[e.field] || 'Some of the details are not valid. Check them and try again.'] };
+      return message('error', FIELD_KEYS[e.field] || 'err.invalidInput');
     case 'not_configured':
-      return { kind: 'error', parts: ['The service is not set up yet. Try again later.'] };
+      return message('error', 'err.notConfigured');
     default:
-      return { kind: 'error', parts: ['Something went wrong on our side. Try again in a minute.'] };
+      return message('error', 'err.server');
   }
 }
 
@@ -119,11 +102,7 @@ export function allowanceNotice(info) {
   }
   const share = info.used / info.limit;
   if (share < LIMITS.allowanceWarnAt) return null;
-  return {
-    kind: 'info',
-    parts: ["You've used ", strong(Math.min(99, Math.floor(share * 100)) + ' %'),
-      " of this month's save allowance. Saving stops when it runs out and starts again next month; printing always works."]
-  };
+  return message('info', 'err.allowanceNear', { share: strong(t('fmt.percent', { n: Math.min(99, Math.floor(share * 100)) })) });
 }
 
 /**

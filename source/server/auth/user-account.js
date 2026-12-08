@@ -4,7 +4,9 @@
  */
 
 import { newId } from '../crypto/ids.js';
+import { pickedLang, requestLang } from '../http/cookies.js';
 import { HttpError } from '../http/respond.js';
+import { mailLang } from '../mail/lang.js';
 import { MailUnavailableError } from '../mail/relay-client.js';
 import { countEvent, markActive } from '../repo/analytics.js';
 import * as directory from '../repo/directory.js';
@@ -49,7 +51,7 @@ export async function recordUserFailure(ctx, from, now) {
       return { ...user, lock: outcome.lock };
     }, { from });
     if (!saved) return { blocked: null, retryAfter: 0 };
-    if (outcome.warn) await sendQuietly(ctx, 'account_locked', saved.user.email, {});
+    if (outcome.warn) await sendQuietly(ctx, 'account_locked', saved.user.email, {}, mailLang(ctx, saved.user.lang));
   }
   const state = checkLock(outcome.lock, now);
   countEvent(ctx, 'sf');
@@ -64,11 +66,12 @@ export async function recordUserFailure(ctx, from, now) {
  * @param {string} template
  * @param {string} to
  * @param {object} data
+ * @param {string} [lang] recipient's language (see server/mail/lang.js)
  * @returns {Promise<boolean>} true when the relay accepted it
  */
-export async function sendQuietly(ctx, template, to, data) {
+export async function sendQuietly(ctx, template, to, data, lang) {
   try {
-    await ctx.mail.send(template, to, data);
+    await ctx.mail.send(template, to, data, lang);
     return true;
   } catch (err) {
     ctx.log.warn('mail_not_sent', { error: err instanceof MailUnavailableError ? err.reason : 'error' });
@@ -109,7 +112,10 @@ export async function signInOnDevice(ctx, req, res, userId, now, opts = {}) {
     let next = opts.apply ? opts.apply({ ...user }) : { ...user };
     if (opts.bump) next = { ...next, sessionVersion: next.sessionVersion + 1, sessions: [entry] };
     else next = { ...next, sessions: addSession(next.sessions, entry) };
-    return { ...next, lock: recordSuccess(next.lock), lastSigninAt: nowIso };
+    // The language picked on the page wins; the browser's language only
+    // fills in a missing one. It rides on this write, so it costs nothing.
+    const lang = pickedLang(req) || next.lang || requestLang(req);
+    return { ...next, lock: recordSuccess(next.lock), lastSigninAt: nowIso, lang };
   }, opts.from ? { from: opts.from } : {});
   // The account was blocked or removed between the steps.
   if (!saved || inactive) throw new HttpError(410, 'flow_expired');

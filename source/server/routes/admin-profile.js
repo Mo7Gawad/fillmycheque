@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { isLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import {
   auditQuietly, checkTotp, failReserved, newAdminSession, newRecoverySet, recoveryLeft, requireStep,
@@ -47,6 +48,7 @@ async function getMe(ctx) {
   return {
     email: account.email,
     name: account.name,
+    lang: account.lang,
     totpSince: account.totp.since,
     recoveryLeft: recoveryLeft(account),
     sessions,
@@ -62,11 +64,25 @@ async function getMe(ctx) {
   };
 }
 
+/**
+ * Changes the admin's name and/or language. Nothing is written when both
+ * are already as stored.
+ */
 async function patchMe(ctx) {
-  const name = validName(ctx.body.name);
-  if (!name) invalidInput('name');
-  await adminAccount.update(ctx, (a) => (a.name === name ? undefined : { ...a, name }), { from: current(ctx) });
-  return { ok: true, name };
+  const hasName = ctx.body.name !== undefined;
+  const hasLang = ctx.body.lang !== undefined;
+  if (!hasName && !hasLang) invalidInput('name');
+  const name = hasName ? validName(ctx.body.name) : null;
+  if (hasName && !name) invalidInput('name');
+  if (hasLang && !isLang(ctx.body.lang)) invalidInput('lang');
+  const saved = await adminAccount.update(ctx, (a) => {
+    const next = { ...a };
+    if (hasName) next.name = name;
+    if (hasLang) next.lang = ctx.body.lang;
+    return next.name === a.name && next.lang === a.lang ? undefined : next;
+  }, { from: current(ctx) });
+  const account = saved && saved.account ? saved.account : ctx.auth.account;
+  return hasLang ? { ok: true, name: account.name, lang: account.lang } : { ok: true, name };
 }
 
 async function changePassword(ctx) {
@@ -172,7 +188,7 @@ async function replaceConfirm(ctx) {
  */
 export function registerRoutes(router) {
   router.add('GET', '/admin/me', getMe, { auth: 'admin' });
-  router.add('PATCH', '/admin/me', patchMe, { auth: 'admin', fields: ['name'] });
+  router.add('PATCH', '/admin/me', patchMe, { auth: 'admin', fields: ['name', 'lang'] });
   router.add('POST', '/admin/password', changePassword, { rateGroup: 'auth', auth: 'admin', fields: ['currentPassword', 'newPassword', 'code'] });
   router.add('POST', '/admin/recovery-codes', regenerateRecovery, { rateGroup: 'auth', auth: 'admin', fields: ['code'] });
   router.add('POST', '/admin/totp/replace/start', replaceStart, { rateGroup: 'auth', auth: 'admin', fields: ['code', 'recoveryCode'] });

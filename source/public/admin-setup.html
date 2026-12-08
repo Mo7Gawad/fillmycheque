@@ -8,7 +8,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Admin setup · fillmycheque</title>
+  <title data-i18n="title.adminSetup">Admin setup · fillmycheque</title>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/auth.css">
@@ -17,98 +17,99 @@
 </head>
 <body class="auth admin-setup">
   <main class="auth-main">
+    <div class="lang-bar" data-lang-switch></div>
 
     <!-- Loading -->
     <section class="card auth-card" id="step-loading" aria-busy="true">
-      <p class="muted" role="status">Checking setup…</p>
+      <p class="muted" role="status" data-i18n="adminSetup.checking">Checking setup…</p>
     </section>
 
     <!-- Setup closed -->
     <section class="card auth-card" id="step-closed" aria-labelledby="closed-title" hidden>
-      <h1 id="closed-title" tabindex="-1">Setup is closed.</h1>
-      <p class="auth-lead">The admin account is already set up, or no setup token is configured.</p>
+      <h1 id="closed-title" tabindex="-1" data-i18n="adminSetup.closedTitle">Setup is closed.</h1>
+      <p class="auth-lead" data-i18n="adminSetup.closedText">The admin account is already set up, or no setup token is configured.</p>
       <div class="auth-actions">
-        <a class="btn btn-primary btn-block" href="/admin">Go to admin sign-in</a>
+        <a class="btn btn-primary btn-block" href="/admin" data-i18n="adminSetup.goSignin">Go to admin sign-in</a>
       </div>
     </section>
 
     <!-- Before step 1: setup token, admin email, password -->
     <section class="card auth-card admin-card" id="step-start" aria-labelledby="start-title" hidden>
-      <span class="step-pill">Before you start</span>
+      <span class="step-pill" data-i18n="adminSetup.before">Before you start</span>
       <h1 id="start-title" class="auth-brand" tabindex="-1">
         <img class="auth-brand__icon" src="/assets/icon.svg" alt="" width="26" height="26">
-        fillmycheque <span class="admin-tag">Admin</span> setup
+        <span data-i18n="adminSetup.brand">fillmycheque <span class="admin-tag" data-slot="admin" data-i18n="admin.tag">Admin</span> setup</span>
       </h1>
-      <p class="auth-lead">One-time setup of the admin account with Microsoft Authenticator. Have your phone ready.</p>
+      <p class="auth-lead" data-i18n="adminSetup.lead">One-time setup of the admin account with Microsoft Authenticator. Have your phone ready.</p>
       <div id="start-status" class="status-region"></div>
       <form id="start-form" method="post" novalidate>
         <div id="token-slot"></div>
         <div class="field">
-          <label class="label" for="setup-email">Admin email</label>
-          <input class="input" id="setup-email" name="email" type="email" autocomplete="username" autocapitalize="none"
+          <label class="label" for="setup-email" data-i18n="admin.email">Admin email</label>
+          <input class="input" id="setup-email" name="email" type="email" dir="ltr" autocomplete="username" autocapitalize="none"
                  spellcheck="false" maxlength="254" required aria-describedby="setup-email-hint">
-          <p class="hint" id="setup-email-hint">The address set as ADMIN_EMAIL in the server settings.</p>
+          <p class="hint" id="setup-email-hint" data-i18n="adminSetup.emailHint">The address set as ADMIN_EMAIL in the server settings.</p>
         </div>
         <div id="password-slot"></div>
         <div class="auth-actions">
-          <button class="btn btn-primary btn-block" id="start-submit" type="submit">Continue</button>
+          <button class="btn btn-primary btn-block" id="start-submit" type="submit" data-i18n="common.continue">Continue</button>
         </div>
       </form>
     </section>
 
     <!-- Step 1 of 3: scan -->
     <section class="card auth-card admin-card setup-card" id="step-scan" aria-labelledby="scan-title" hidden>
-      <span class="step-pill">Step 1 of 3</span>
-      <h1 id="scan-title" tabindex="-1">Add this site to the app</h1>
+      <span class="step-pill" data-i18n="auth.step" data-i18n-args='{"n":1,"total":3}'>Step 1 of 3</span>
+      <h1 id="scan-title" tabindex="-1" data-i18n="adminSetup.scanTitle">Add this site to the app</h1>
       <ol class="setup-steps">
-        <li>Open <b>Microsoft Authenticator</b></li>
-        <li>Tap <b>+</b> → <b>Other account (Google, Facebook, etc.)</b></li>
-        <li>Scan this QR code</li>
+        <li data-i18n="adminSetup.scan1">Open <b data-slot="app">Microsoft Authenticator</b></li>
+        <li data-i18n="adminSetup.scan2">Tap <b data-slot="plus">+</b> → <b data-slot="other" data-i18n="adminSetup.scanOther">Other account (Google, Facebook, etc.)</b></li>
+        <li data-i18n="adminSetup.scan3">Scan this QR code</li>
       </ol>
       <div class="qr">
-        <canvas class="qr__canvas" id="qr-canvas" role="img" aria-label="QR code to add fillmycheque admin to Microsoft Authenticator"></canvas>
+        <canvas class="qr__canvas" id="qr-canvas" role="img" aria-label="QR code to add fillmycheque admin to Microsoft Authenticator" data-i18n-attr="aria-label:adminSetup.qrLabel"></canvas>
       </div>
-      <button class="btn-link" id="manual-toggle" type="button" aria-expanded="false" aria-controls="manual-key">Can't scan? Enter code manually</button>
+      <button class="btn-link" id="manual-toggle" type="button" aria-expanded="false" aria-controls="manual-key" data-i18n="adminSetup.manualToggle">Can't scan? Enter code manually</button>
       <dl class="manual" id="manual-key" hidden>
-        <dt>Account</dt><dd>fillmycheque · admin</dd>
-        <dt>Key</dt><dd><code class="manual__key" id="manual-secret"></code></dd>
-        <dt>Type</dt><dd>Time-based</dd>
+        <dt data-i18n="adminSetup.account">Account</dt><dd dir="ltr">fillmycheque · admin</dd>
+        <dt data-i18n="adminSetup.key">Key</dt><dd dir="ltr"><code class="manual__key" id="manual-secret"></code></dd>
+        <dt data-i18n="adminSetup.type">Type</dt><dd data-i18n="adminSetup.timeBased">Time-based</dd>
       </dl>
       <div class="auth-actions">
-        <button class="btn btn-primary btn-block" id="scan-next" type="button">I've added it – next</button>
+        <button class="btn btn-primary btn-block" id="scan-next" type="button" data-i18n="adminSetup.scanNext">I've added it – next</button>
       </div>
     </section>
 
     <!-- Step 2 of 3: confirm a code -->
     <section class="card auth-card admin-card" id="step-confirm" aria-labelledby="confirm-title" hidden>
-      <span class="step-pill">Step 2 of 3</span>
-      <h1 id="confirm-title" tabindex="-1">Confirm it works</h1>
-      <p class="auth-lead" id="confirm-lead">Enter the 6-digit code the app now shows.</p>
+      <span class="step-pill" data-i18n="auth.step" data-i18n-args='{"n":2,"total":3}'>Step 2 of 3</span>
+      <h1 id="confirm-title" tabindex="-1" data-i18n="adminSetup.confirmTitle">Confirm it works</h1>
+      <p class="auth-lead" id="confirm-lead" data-i18n="adminSetup.confirmLead">Enter the 6-digit code the app now shows.</p>
       <div id="confirm-status" class="status-region"></div>
       <form id="confirm-form" method="post" novalidate>
         <div id="confirm-otp-slot"></div>
         <div class="auth-actions">
-          <button class="btn btn-primary btn-block" id="confirm-submit" type="submit">Confirm</button>
+          <button class="btn btn-primary btn-block" id="confirm-submit" type="submit" data-i18n="adminSetup.confirm">Confirm</button>
         </div>
       </form>
-      <p class="muted small">Wrong? Check the phone's time is set automatically.</p>
+      <p class="muted small" data-i18n="adminSetup.wrongTip">Wrong? Check the phone's time is set automatically.</p>
       <div class="auth-secondary admin-secondary">
-        <button class="btn-link" id="confirm-back" type="button">Back to the QR code</button>
+        <button class="btn-link" id="confirm-back" type="button" data-i18n="adminSetup.backToQr">Back to the QR code</button>
       </div>
     </section>
 
     <!-- Step 3 of 3: recovery codes -->
     <section class="card auth-card admin-card setup-card" id="step-codes" aria-labelledby="codes-title" hidden>
-      <span class="step-pill">Step 3 of 3</span>
-      <h1 id="codes-title" tabindex="-1">Save your recovery codes</h1>
+      <span class="step-pill" data-i18n="auth.step" data-i18n-args='{"n":3,"total":3}'>Step 3 of 3</span>
+      <h1 id="codes-title" tabindex="-1" data-i18n="adminSetup.codesTitle">Save your recovery codes</h1>
       <!-- Codes, Copy / Download / Print and "I've saved them" (js/admin/recovery-codes.js) -->
       <div id="codes-slot"></div>
       <div class="auth-actions">
-        <button class="btn btn-primary btn-block" id="codes-finish" type="button" disabled>Finish</button>
+        <button class="btn btn-primary btn-block" id="codes-finish" type="button" disabled data-i18n="adminSetup.finish">Finish</button>
       </div>
     </section>
 
   </main>
-  <footer class="auth-footer">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
+  <footer class="auth-footer" dir="ltr">© 2026 Mohamed Abdelgawwad · fillmycheque</footer>
 </body>
 </html>

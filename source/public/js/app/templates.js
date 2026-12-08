@@ -6,7 +6,8 @@
 import { api } from '../lib/api.js';
 import { confirmDialog, openDialog } from '../lib/dialog.js';
 import { clear, h } from '../lib/dom.js';
-import { formatDate } from '../lib/format.js';
+import { formatDate, formatMinutes } from '../lib/format.js';
+import { onLangChange, t, tParts } from '../lib/i18n.js';
 import { clearStatus, describeError, showError, showStatus } from '../lib/status.js';
 import { LIMITS } from '../shared/limits.js';
 import { DEFAULT_FIELDS, FIELD_KEYS } from './cheque.js';
@@ -15,8 +16,8 @@ import { paths } from './endpoints.js';
 import * as photoDb from './photo-db.js';
 import { describeEdits, samePositions, snapshot } from './positions.js';
 
-/** Shown whenever printing falls back to the standard layout because no template could be loaded. */
-export const STANDARD_LAYOUT_NOTE = 'Printing uses the standard layout until they load. Do a test print on plain paper first.';
+/** Key of the note shown whenever printing falls back to the standard layout because no template could be loaded. */
+export const STANDARD_LAYOUT_NOTE = 'app.tpl.standardNote';
 
 /** Delay before a template picked in the list is opened (arrow keys fire "change" on every step). */
 const SELECT_DELAY_MS = 300;
@@ -43,13 +44,13 @@ export function cleanName(value) {
  * @returns {string}
  */
 export function savedAgo(iso, now = Date.now()) {
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return '';
-  const s = Math.max(0, Math.round((now - t) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.floor(s / 60) + ' min ago';
-  if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-  return 'on ' + formatDate(t, now);
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const s = Math.max(0, Math.round((now - at) / 1000));
+  if (s < 60) return t('app.tpl.justNow');
+  if (s < 3600) return t('app.tpl.ago', { time: formatMinutes(Math.floor(s / 60)) });
+  if (s < 86400) return t('app.tpl.ago', { time: formatMinutes(Math.floor(s / 3600) * 60) });
+  return t('app.tpl.onDay', { date: formatDate(at, now) });
 }
 
 function timeOfDay(iso) {
@@ -63,9 +64,9 @@ function timeOfDay(iso) {
  * @returns {string}
  */
 export function originText(origin) {
-  const parts = [origin.kind === 'added' ? '⚠ Added by admin' : '⚠ Edited by admin'];
+  const parts = ['⚠ ' + t(origin.kind === 'added' ? 'app.tpl.addedByAdmin' : 'app.tpl.editedByAdmin')];
   if (origin.at) parts.push(formatDate(origin.at));
-  if (origin.note) parts.push('“' + origin.note + '”');
+  if (origin.note) parts.push(t('app.tpl.quoted', { text: origin.note }));
   return parts.join(' · ');
 }
 
@@ -115,11 +116,11 @@ export async function promptName(opts) {
   let value = opts.value;
   let error = opts.error || '';
   for (;;) {
-    const input = h('input', { class: 'input', id: 'dlg-name', type: 'text', maxlength: String(LIMITS.templateNameMax + 20),
+    const input = h('input', { class: 'input', id: 'dlg-name', type: 'text', dir: 'auto', maxlength: String(LIMITS.templateNameMax + 20),
       autocomplete: 'off', value, 'aria-describedby': error ? 'dlg-name-err' : null, 'aria-invalid': error ? 'true' : null });
     const body = [
       opts.intro ? h('p', null, opts.intro) : null,
-      h('label', { class: 'label', for: 'dlg-name' }, 'Template name'),
+      h('label', { class: 'label', for: 'dlg-name', i18n: 'app.tpl.nameLabel' }),
       input,
       error ? h('p', { class: 'field-error', id: 'dlg-name-err', role: 'alert' }, '✕ ' + error) : null
     ];
@@ -127,7 +128,7 @@ export async function promptName(opts) {
       title: opts.title,
       body,
       actions: [
-        { label: 'Cancel', value: 'cancel', kind: 'secondary' },
+        { label: t('common.cancel'), value: 'cancel', kind: 'secondary' },
         { label: opts.confirmLabel, value: 'ok', kind: 'primary' }
       ],
       onOpen: (dialog) => {
@@ -147,7 +148,7 @@ export async function promptName(opts) {
     value = input.value;
     const name = cleanName(value);
     if (name) return name;
-    error = 'Enter a name of 1 to ' + LIMITS.templateNameMax + ' characters.';
+    error = t('app.tpl.nameLength', { max: LIMITS.templateNameMax });
   }
 }
 
@@ -191,15 +192,15 @@ export function createTemplates(deps) {
   // ---------- Errors ----------
   function writeError(err, where = els.msg) {
     if (!err || err.name !== 'ApiError') {
-      showStatus(where, 'error', 'Something went wrong on our side. Try again in a minute.');
+      showStatus(where, 'error', t('err.server'));
       return;
     }
     if (err.error === 'offline') deps.onNetworkError(err);
-    if (err.error === 'name_taken') showStatus(where, 'error', 'You already have a template with that name. Choose another name.');
+    if (err.error === 'name_taken') showStatus(where, 'error', t('app.tpl.nameTaken'));
     else if (err.error === 'template_limit') {
-      showStatus(where, 'error', 'You have ' + LIMITS.maxTemplatesPerUser + ' templates, the most allowed. Delete one you no longer use first.');
+      showStatus(where, 'error', t('app.tpl.limit', { max: LIMITS.maxTemplatesPerUser }));
     } else if (err.error === 'not_found') {
-      showStatus(where, 'warn', 'That template no longer exists. The list was refreshed.');
+      showStatus(where, 'warn', t('app.tpl.goneRefreshed'));
       refreshIndex();
     } else if (err.status === 429 && err.scope === 'month') {
       // The top banner already explains the used-up monthly allowance;
@@ -220,7 +221,7 @@ export function createTemplates(deps) {
   function fillSelect() {
     clear(els.select);
     const sorted = [...state.items].sort((a, b) => a.name.localeCompare(b.name));
-    for (const i of sorted) els.select.appendChild(h('option', { value: i.id }, i.name));
+    for (const i of sorted) els.select.appendChild(h('option', { value: i.id, dir: 'auto' }, i.name));
     if (state.activeId) els.select.value = state.activeId;
   }
 
@@ -234,8 +235,8 @@ export function createTemplates(deps) {
     } else els.badge.hidden = true;
 
     let saved = '';
-    if (it && isDirty) saved = '⚠ Unsaved changes – kept on this device until you save';
-    else if (it && it.updatedAt) saved = '✓ Saved ' + savedAgo(it.updatedAt);
+    if (it && isDirty) saved = '⚠ ' + t('app.tpl.unsaved');
+    else if (it && it.updatedAt) saved = '✓ ' + t('app.tpl.savedAgo', { when: savedAgo(it.updatedAt) });
     // Only touch the text when it changes (this runs on a timer and on every edit).
     if (saved !== lastSaved) {
       els.saved.textContent = saved;
@@ -244,11 +245,11 @@ export function createTemplates(deps) {
     els.saved.classList.toggle('is-warn', !!it && isDirty);
 
     els.saveBtn.hidden = !it;
-    setText(els.saveBtn, !it ? 'Save' : deps.isOffline() ? 'Save (offline)' : 'Save to “' + it.name + '”');
+    setText(els.saveBtn, !it ? t('common.save') : deps.isOffline() ? t('app.tpl.saveOffline') : t('app.tpl.saveTo', { name: it.name }));
     // aria-disabled keeps focus on the button while it is unavailable (the
     // disabled property would drop keyboard focus to <body>); clicks are guarded.
     setUnavailable(els.saveBtn, !canWrite || state.saving || !isDirty);
-    setText(els.copyBtn, it ? 'Save as copy…' : 'Save as new template…');
+    setText(els.copyBtn, t(it ? 'app.tpl.saveCopyButton' : 'app.tpl.saveNewButton'));
     setUnavailable(els.copyBtn, !canWrite || state.saving || !state.loaded);
     photos.refreshState();
   }
@@ -280,35 +281,35 @@ export function createTemplates(deps) {
     model.nudge.y = +p.nudge.y || 0;
   }
 
-  function mergeItem(t) {
-    const it = item(t.id);
-    const patch = { name: t.name, updatedAt: t.updatedAt, updatedBy: t.updatedBy, rev: t.rev, origin: t.origin, photoOnline: t.photoOnline };
+  function mergeItem(tpl) {
+    const it = item(tpl.id);
+    const patch = { name: tpl.name, updatedAt: tpl.updatedAt, updatedBy: tpl.updatedBy, rev: tpl.rev, origin: tpl.origin, photoOnline: tpl.photoOnline };
     if (it) Object.assign(it, patch);
-    else state.items.push({ id: t.id, createdAt: t.createdAt, prevUntil: null, ...patch });
+    else state.items.push({ id: tpl.id, createdAt: tpl.createdAt, prevUntil: null, ...patch });
   }
 
-  function apply(t, { useDraft = true } = {}) {
-    state.template = t;
-    state.activeId = t.id;
-    storage.setItem(activeStorageKey(), t.id);
-    mergeItem(t);
-    state.base = { fields: t.fields, nudge: t.nudge };
-    state.baseRev = t.rev;
-    applyPositions(t);
+  function apply(tpl, { useDraft = true } = {}) {
+    state.template = tpl;
+    state.activeId = tpl.id;
+    storage.setItem(activeStorageKey(), tpl.id);
+    mergeItem(tpl);
+    state.base = { fields: tpl.fields, nudge: tpl.nudge };
+    state.baseRev = tpl.rev;
+    applyPositions(tpl);
     banners.remove('draft');
-    const draft = useDraft ? readJson(storage, draftKey(t.id)) : null;
-    if (draft && validDraft(draft) && !samePositions(draft, t)) {
+    const draft = useDraft ? readJson(storage, draftKey(tpl.id)) : null;
+    if (draft && validDraft(draft) && !samePositions(draft, tpl)) {
       applyPositions(draft);
       state.baseRev = draft.baseRev;
-      banners.set('draft', {
+      banners.set('draft', () => ({
         kind: 'info',
-        parts: ['Unsaved position changes for “' + t.name + '” from your last visit were restored. Save them, or use Reset to template.'],
-        actions: [h('button', { type: 'button', class: 'btn btn-sm', onClick: () => banners.remove('draft') }, 'OK')]
-      });
-    } else storage.removeItem(draftKey(t.id));
+        parts: [t('app.tpl.draftRestored', { name: tpl.name })],
+        actions: [h('button', { type: 'button', class: 'btn btn-sm', onClick: () => banners.remove('draft') }, t('common.ok'))]
+      }));
+    } else storage.removeItem(draftKey(tpl.id));
     positions.setBase(state.base);
     positions.fill();
-    positions.setAdminChanged(t.origin ? t.origin.changed : []);
+    positions.setAdminChanged(tpl.origin ? tpl.origin.changed : []);
     fillSelect();
     setView('main');
     refreshBanner();
@@ -379,7 +380,7 @@ export function createTemplates(deps) {
       if (err.error === 'offline') deps.onNetworkError(err);
       if (err.error === 'signed_out') return;
       const { kind, parts } = describeError(err);
-      showStatus(els.errorMsg, kind === 'error' ? 'error' : 'warn', [...parts, ' ' + STANDARD_LAYOUT_NOTE]);
+      showStatus(els.errorMsg, kind === 'error' ? 'error' : 'warn', [...parts, ' ' + t(STANDARD_LAYOUT_NOTE)]);
       setView('error');
       refreshBar();
       return;
@@ -431,34 +432,32 @@ export function createTemplates(deps) {
   }
 
   async function conflict(err) {
-    const t = activeItem();
+    const tpl = activeItem();
     const cur = err.current || {};
-    const when = cur.updatedAt ? formatDate(cur.updatedAt) + ' at ' + timeOfDay(cur.updatedAt) : 'recently';
-    const who = cur.updatedBy === 'admin'
-      ? 'The admin saved “' + t.name + '” on ' + when + '.'
-      : '“' + t.name + '” was saved on another device on ' + when + '.';
+    const when = cur.updatedAt ? t('app.tpl.dateAt', { date: formatDate(cur.updatedAt), time: timeOfDay(cur.updatedAt) }) : t('app.tpl.recently');
+    const who = t(cur.updatedBy === 'admin' ? 'app.tpl.adminSaved' : 'app.tpl.otherDevice', { name: tpl.name, when });
     const mine = describeEdits(state.base, model);
     const choice = await openDialog({
-      title: '⚠ This template changed since you opened it',
+      title: '⚠ ' + t('app.tpl.conflictTitle'),
       body: [
-        h('p', null, who + ' ' + (mine ? 'Your changes (' + mine + ') were not saved.' : 'Your changes were not saved.')),
-        h('p', { class: 'muted small' }, 'Reload discards your unsaved edits. Save as copy keeps both.')
+        h('p', null, who + ' ' + (mine ? t('app.tpl.notSavedList', { changes: mine }) : t('app.tpl.notSaved'))),
+        h('p', { class: 'muted small' }, t('app.tpl.conflictHint'))
       ],
       // Focus starts on the harmless choice: Enter must never discard the edits.
       actions: [
-        { label: 'Keep editing', value: 'cancel', kind: 'secondary', autofocus: true },
-        { label: 'Save mine as a copy', value: 'copy', kind: 'secondary' },
-        { label: 'Reload their version', value: 'reload', kind: 'primary' }
+        { label: t('app.tpl.keepEditing'), value: 'cancel', kind: 'secondary', autofocus: true },
+        { label: t('app.tpl.saveMineCopy'), value: 'copy', kind: 'secondary' },
+        { label: t('app.tpl.reloadTheirs'), value: 'reload', kind: 'primary' }
       ]
     });
     if (choice === 'reload') {
-      storage.removeItem(draftKey(t.id));
-      await open(t.id, { useDraft: false });
-      showStatus(els.msg, 'info', 'Loaded the latest version of “' + t.name + '”.');
+      storage.removeItem(draftKey(tpl.id));
+      await open(tpl.id, { useDraft: false });
+      showStatus(els.msg, 'info', t('app.tpl.loadedLatest', { name: tpl.name }));
     } else if (choice === 'copy') {
       await saveCopy();
     } else {
-      showStatus(els.msg, 'warn', 'Not saved. Your changes are still here and kept on this device.');
+      showStatus(els.msg, 'warn', t('app.tpl.stillHere'));
     }
   }
 
@@ -478,7 +477,7 @@ export function createTemplates(deps) {
         positions.setBase(state.base);
         positions.setAdminChanged(template.origin ? template.origin.changed : []);
         banners.remove('draft');
-        showStatus(els.msg, 'ok', 'Saved “' + template.name + '”.');
+        showStatus(els.msg, 'ok', t('app.tpl.saved', { name: template.name }));
         refreshBanner();
         renderList();
       } catch (err) {
@@ -493,13 +492,13 @@ export function createTemplates(deps) {
   async function saveCopy() {
     const it = activeItem();
     let error = '';
-    let suggestion = freeName(it ? it.name + ' (copy)' : 'My cheque', state.items);
+    let suggestion = freeName(it ? t('app.tpl.copyName', { name: it.name }) : t('app.tpl.defaultName'), state.items);
     for (;;) {
       const name = await promptName({
-        title: it ? 'Save as a copy' : 'Save as a new template',
-        intro: it ? 'The current positions are saved as a new template. “' + it.name + '” stays as it was.' : 'The current positions are saved as a new template.',
+        title: t(it ? 'app.tpl.saveCopyTitle' : 'app.tpl.saveNewTitle'),
+        intro: it ? t('app.tpl.saveCopyIntro', { name: it.name }) : t('app.tpl.saveNewIntro'),
         value: suggestion,
-        confirmLabel: 'Save copy',
+        confirmLabel: t('app.tpl.saveCopy'),
         error
       });
       if (!name) return;
@@ -510,11 +509,11 @@ export function createTemplates(deps) {
           const { template } = await api('POST', paths.templates(), { name, ...snapshot(model) });
           if (it) storage.removeItem(draftKey(it.id));
           apply(template, { useDraft: false });
-          showStatus(els.msg, 'ok', 'Saved as “' + template.name + '”. It is now the template in use.');
+          showStatus(els.msg, 'ok', t('app.tpl.savedAs', { name: template.name }));
           done = true;
         } catch (err) {
           if (err.error === 'name_taken') {
-            error = 'You already have a template with that name. Choose another name.';
+            error = t('app.tpl.nameTaken');
             suggestion = name;
           } else {
             writeError(err);
@@ -528,13 +527,13 @@ export function createTemplates(deps) {
 
   async function createStandard() {
     let error = '';
-    let suggestion = freeName('My cheque', state.items);
+    let suggestion = freeName(t('app.tpl.defaultName'), state.items);
     for (;;) {
       const name = await promptName({
-        title: 'New template from the standard layout',
-        intro: 'Do a test print on plain paper before using it on a real cheque.',
+        title: t('app.tpl.newTitle'),
+        intro: t('app.tpl.newIntro'),
         value: suggestion,
-        confirmLabel: 'Create',
+        confirmLabel: t('app.tpl.create'),
         error
       });
       if (!name) return;
@@ -542,12 +541,12 @@ export function createTemplates(deps) {
         const { template } = await api('POST', paths.templates(), { name, ...standardPositions() });
         state.loaded = true;
         apply(template, { useDraft: false });
-        showStatus(els.msg, 'ok', 'Created “' + template.name + '”. Print a test page on plain paper, adjust if needed, then save.');
+        showStatus(els.msg, 'ok', t('app.tpl.created', { name: template.name }));
         if (deps.router) deps.router.go('main');
         return;
       } catch (err) {
         if (err.error === 'name_taken') {
-          error = 'You already have a template with that name. Choose another name.';
+          error = t('app.tpl.nameTaken');
           suggestion = name;
         } else {
           writeError(err, deps.router && deps.router.current() === 'templates' ? els.listMsg : els.msg);
@@ -564,7 +563,7 @@ export function createTemplates(deps) {
     let error = '';
     let suggestion = it.name;
     for (;;) {
-      const name = await promptName({ title: 'Rename template', value: suggestion, confirmLabel: 'Rename', error });
+      const name = await promptName({ title: t('app.tpl.renameTitle'), value: suggestion, confirmLabel: t('app.tpl.rename'), error });
       if (!name || name === it.name) return;
       try {
         const { template: fresh } = await api('GET', paths.templates(id));
@@ -581,11 +580,11 @@ export function createTemplates(deps) {
         fillSelect();
         refreshBar();
         renderList();
-        showStatus(els.listMsg, 'ok', 'Renamed to “' + template.name + '”.');
+        showStatus(els.listMsg, 'ok', t('app.tpl.renamed', { name: template.name }));
         return;
       } catch (err) {
         if (err.error === 'name_taken') {
-          error = 'You already have a template with that name. Choose another name.';
+          error = t('app.tpl.nameTaken');
           suggestion = name;
         } else {
           writeError(err, els.listMsg);
@@ -599,9 +598,9 @@ export function createTemplates(deps) {
     const it = item(id);
     if (!it) return;
     const ok = await confirmDialog({
-      title: 'Delete ‘' + it.name + '’? This can\'t be undone.',
-      body: 'Its positions and any photo kept with it are deleted.',
-      confirmLabel: 'Delete',
+      title: t('app.tpl.deleteTitle', { name: it.name }),
+      body: t('app.tpl.deleteText'),
+      confirmLabel: t('app.tpl.delete'),
       danger: true
     });
     if (!ok) return;
@@ -618,7 +617,7 @@ export function createTemplates(deps) {
       // Nothing kept on this device.
     }
     state.items = state.items.filter((i) => i.id !== id);
-    showStatus(els.listMsg, 'ok', 'Deleted “' + it.name + '”.');
+    showStatus(els.listMsg, 'ok', t('app.tpl.deleted', { name: it.name }));
     if (id === state.activeId) {
       if (state.items.length) await open([...state.items].sort((a, b) => a.name.localeCompare(b.name))[0].id);
       else {
@@ -649,13 +648,13 @@ export function createTemplates(deps) {
       it = item(id);
     }
     if (!it) {
-      showStatus(where, 'warn', 'That template no longer exists.');
+      showStatus(where, 'warn', t('app.tpl.gone'));
       return false;
     }
     const ok = await confirmDialog({
-      title: 'Go back to your version of “' + it.name + '”?',
-      body: 'The admin\'s change is removed and the version from before it is restored.',
-      confirmLabel: 'Revert admin change'
+      title: t('app.tpl.revertTitle', { name: it.name }),
+      body: t('app.tpl.revertText'),
+      confirmLabel: t('app.tpl.revert')
     });
     if (!ok) return false;
     // The revision this page shows: a save made since in another tab is not
@@ -667,14 +666,14 @@ export function createTemplates(deps) {
       storage.removeItem(draftKey(id));
       if (id === state.activeId) apply(template, { useDraft: false });
       await refreshIndex();
-      showStatus(where, 'ok', 'Your version of “' + template.name + '” is back.');
+      showStatus(where, 'ok', t('app.tpl.reverted', { name: template.name }));
       return true;
     } catch (err) {
       if (err.error === 'nothing_to_revert') {
-        showStatus(where, 'warn', 'The old version is no longer kept, so there is nothing to revert.');
+        showStatus(where, 'warn', t('app.tpl.nothingToRevert'));
         refreshIndex();
       } else if (err.error === 'conflict') {
-        showStatus(where, 'warn', 'This template was saved in another tab or window. Reload the page to see that version, then revert again if you still want to.');
+        showStatus(where, 'warn', t('app.tpl.revertConflict'));
         refreshIndex();
       } else writeError(err, where);
       return false;
@@ -705,20 +704,20 @@ export function createTemplates(deps) {
       return;
     }
     const it = pending.find((i) => i.id === state.activeId) || pending[0];
-    const verb = it.origin.kind === 'added' ? 'added' : 'changed';
-    const when = it.origin.at ? ' on ' + formatDate(it.origin.at) : '';
-    banners.set('admin', {
+    const added = it.origin.kind === 'added';
+    banners.set('admin', () => ({
       kind: 'warn',
-      parts: ['The admin ' + verb + ' ', { strong: '“' + it.name + '”' }, when + '. Print a test page on plain paper before using it on a real cheque.'],
+      parts: tParts(it.origin.at ? (added ? 'app.tpl.adminAddedOn' : 'app.tpl.adminChangedOn') : (added ? 'app.tpl.adminAdded' : 'app.tpl.adminChanged'),
+        { name: { strong: t('app.tpl.quoted', { text: it.name }) }, date: it.origin.at ? formatDate(it.origin.at) : '' }),
       actions: [
         h('button', { type: 'button', class: 'btn btn-sm', onClick: async () => {
           if (it.id !== state.activeId && !(await open(it.id))) return;
           if (deps.router) deps.router.go('main');
           deps.testPrint();
-        } }, 'Print test page'),
-        h('button', { type: 'button', class: 'btn btn-sm', disabled: !deps.canWrite(), onClick: () => ack(it.id) }, 'Got it')
+        } }, t('app.tpl.printTest')),
+        h('button', { type: 'button', class: 'btn btn-sm', disabled: !deps.canWrite(), onClick: () => ack(it.id) }, t('app.tpl.gotIt'))
       ]
-    });
+    }));
   }
 
   // ---------- My templates list ----------
@@ -739,24 +738,24 @@ export function createTemplates(deps) {
       const meta = [];
       if (it.origin) meta.push(h('span', { class: 'badge badge--warn' }, originText(it.origin)));
       else {
-        const parts = ['Yours'];
-        if (it.updatedAt) parts.push('saved ' + formatDate(it.updatedAt));
-        if (onDevice.has(it.id)) parts.push('photo on this device');
-        else if (it.photoOnline) parts.push('photo in your account');
+        const parts = [t('app.tpl.yours')];
+        if (it.updatedAt) parts.push(t('app.tpl.savedOn', { date: formatDate(it.updatedAt) }));
+        if (onDevice.has(it.id)) parts.push(t('app.tpl.photoDevice'));
+        else if (it.photoOnline) parts.push(t('app.tpl.photoAccount'));
         meta.push(h('span', { class: 'muted' }, parts.join(' · ')));
       }
-      if (it.prevUntil) meta.push(' ', h('span', { class: 'muted' }, 'old version kept until ' + formatDate(it.prevUntil)));
+      if (it.prevUntil) meta.push(' ', h('span', { class: 'muted' }, t('app.tpl.keptUntil', { date: formatDate(it.prevUntil) })));
       const actions = [];
       if (it.prevUntil) {
-        actions.push(h('button', { type: 'button', class: 'btn btn-sm', disabled: !writable, 'aria-label': 'Revert admin change to ' + it.name,
-          onClick: () => revert(it.id) }, 'Revert admin change'));
+        actions.push(h('button', { type: 'button', class: 'btn btn-sm', disabled: !writable, 'aria-label': t('app.tpl.aria.revert', { name: it.name }),
+          onClick: () => revert(it.id) }, t('app.tpl.revert')));
       }
-      if (!active) actions.push(h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': 'Use ' + it.name, onClick: () => use(it.id) }, 'Use'));
-      actions.push(h('button', { type: 'button', class: 'btn btn-sm', disabled: !writable, 'aria-label': 'Rename ' + it.name, onClick: () => rename(it.id) }, 'Rename'));
-      actions.push(h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: !writable, 'aria-label': 'Delete ' + it.name, onClick: () => remove(it.id) }, 'Delete'));
+      if (!active) actions.push(h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': t('app.tpl.aria.use', { name: it.name }), onClick: () => use(it.id) }, t('app.tpl.use')));
+      actions.push(h('button', { type: 'button', class: 'btn btn-sm', disabled: !writable, 'aria-label': t('app.tpl.aria.rename', { name: it.name }), onClick: () => rename(it.id) }, t('app.tpl.rename')));
+      actions.push(h('button', { type: 'button', class: 'btn btn-sm btn-danger', disabled: !writable, 'aria-label': t('app.tpl.aria.delete', { name: it.name }), onClick: () => remove(it.id) }, t('app.tpl.delete')));
       els.list.appendChild(h('li', { class: 'tpl-item' + (active ? ' is-active' : '') },
         h('div', { class: 'tpl-item__main' },
-          h('b', { class: 'tpl-item__name' }, it.name), active ? [' ', h('span', { class: 'badge badge--info' }, 'In use')] : null,
+          h('b', { class: 'tpl-item__name', dir: 'auto' }, it.name), active ? [' ', h('span', { class: 'badge badge--info' }, t('app.tpl.inUse'))] : null,
           h('div', { class: 'tpl-item__meta' }, meta)),
         h('div', { class: 'tpl-item__actions' }, actions)));
     }
@@ -788,6 +787,12 @@ export function createTemplates(deps) {
   els.retry.addEventListener('click', load);
   // Keep "Saved 2 min ago" current.
   setInterval(refreshBar, 30000);
+  // The bar and the list are worded again after a language change.
+  onLangChange(() => {
+    lastSaved = null;
+    refreshBar();
+    renderList();
+  });
 
   return {
     load,
@@ -810,7 +815,7 @@ export function createTemplates(deps) {
      */
     showUnavailable() {
       if (state.loaded) return;
-      showStatus(els.errorMsg, 'warn', "Your templates can't be loaded right now. " + STANDARD_LAYOUT_NOTE);
+      showStatus(els.errorMsg, 'warn', t('app.tpl.cantLoad') + ' ' + t(STANDARD_LAYOUT_NOTE));
       setView('error');
       refreshBar();
     },

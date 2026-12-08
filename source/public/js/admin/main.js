@@ -5,6 +5,8 @@
 
 import { api, setApiHooks } from '../lib/api.js';
 import { h, qs, qsa, replaceChildren } from '../lib/dom.js';
+import { onLangChange, onLangPicked, t } from '../lib/i18n.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { createHashRouter } from '../lib/router-hash.js';
 import { clearStatus, showStatus } from '../lib/status.js';
 import { createAnalyticsView } from './analytics.js';
@@ -15,6 +17,8 @@ import { createSignin } from './signin.js';
 import { applyMe, call, onActivity, sessionLeftText, sessionTimes } from './state.js';
 import { createSupportView } from './support.js';
 import { createUsersView } from './users.js';
+
+await initPageLanguage();
 
 // Warn this long before the idle timeout signs the admin out.
 const IDLE_WARN_BEFORE = 5 * 60 * 1000;
@@ -78,7 +82,7 @@ function leaveConsole(notice) {
   for (const dlg of qsa('dialog[open]')) dlg.close();
   consoleEl.hidden = true;
   document.body.className = 'auth admin-signin';
-  document.title = 'Admin sign-in · fillmycheque';
+  setTitle('title.adminSignin');
   signin.show(notice);
 }
 
@@ -102,18 +106,18 @@ setApiHooks({
 
 function paintSession() {
   if (!signedIn) return;
-  const t = sessionTimes();
-  if (t.endsIn <= 0 || t.idleLeft <= 0) {
+  const times = sessionTimes();
+  if (times.endsIn <= 0 || times.idleLeft <= 0) {
     leaveConsole('signed_out');
     return;
   }
-  sessionLeftEl.textContent = 'Session ends in ' + sessionLeftText(t.endsIn);
-  const idleSoon = t.idleLeft <= IDLE_WARN_BEFORE;
-  const endSoon = t.endsIn <= IDLE_WARN_BEFORE;
+  sessionLeftEl.textContent = t('admin.session.endsIn', { time: sessionLeftText(times.endsIn) });
+  const idleSoon = times.idleLeft <= IDLE_WARN_BEFORE;
+  const endSoon = times.endsIn <= IDLE_WARN_BEFORE;
   if (endSoon) {
-    showIdle('Your admin session ends in ' + sessionLeftText(t.endsIn) + ' (4-hour limit). Finish what you are doing; you will need to sign in again.', false);
+    showIdle(t('admin.session.endWarn', { time: sessionLeftText(times.endsIn) }), false);
   } else if (idleSoon) {
-    showIdle("You'll be signed out in " + sessionLeftText(t.idleLeft) + ' because nothing has happened for a while.', true);
+    showIdle(t('admin.session.idleWarn', { time: sessionLeftText(times.idleLeft) }), true);
   } else {
     hideIdle();
   }
@@ -134,9 +138,7 @@ function showIdle(text, offerStay) {
   const kind = offerStay ? 'idle' : 'end';
   if (kind !== idleKind) {
     idleKind = kind;
-    idleAlertEl.textContent = offerStay
-      ? 'You will be signed out soon because nothing has happened for a while.'
-      : 'Your admin session ends soon (4-hour limit).';
+    idleAlertEl.textContent = offerStay ? t('admin.session.idleAlert') : t('admin.session.endAlert');
   }
   qs('#stay-signed-in', idleEl).hidden = !offerStay;
   idleEl.hidden = false;
@@ -173,13 +175,13 @@ async function showProfile() {
       refreshMe,
       onLoggedOutAll: () => {
         leaveConsole();
-        showStatus(qs('#admin-signin-status'), 'ok', 'You were logged out on every device.');
+        showStatus(qs('#admin-signin-status'), 'ok', t('auth.signin.notice.loggedOutAll'));
       }
     });
   } catch {
     replaceChildren(root, h('div', { class: 'card' },
-      h('h1', { id: 'profile-title', tabindex: '-1' }, 'Profile'),
-      h('p', { class: 'muted' }, 'The profile could not be opened right now. Reload the page to try again.')));
+      h('h1', { id: 'profile-title', tabindex: '-1', i18n: 'admin.profile.title' }),
+      h('p', { class: 'muted', i18n: 'admin.profile.openFailed' })));
   }
 }
 
@@ -209,7 +211,7 @@ async function enterConsole(info = {}) {
   signedIn = true;
   signin.hide();
   document.body.className = 'app admin-console';
-  document.title = 'Admin · fillmycheque';
+  setTitle('title.admin');
   consoleEl.hidden = false;
   qs('#admin-name').textContent = me.email;
 
@@ -217,7 +219,7 @@ async function enterConsole(info = {}) {
   if (info.usedRecovery) {
     showStatus(noticeEl, info.recoveryLeft <= 3 ? 'warn' : 'info', recoveryLeftText(info.recoveryLeft));
   } else if (info.passwordReset) {
-    showStatus(noticeEl, 'ok', 'Password changed. Other sessions were signed out.');
+    showStatus(noticeEl, 'ok', t('admin.passwordReset'));
   }
 
   if (!router) {
@@ -243,7 +245,33 @@ qs('#logout').addEventListener('click', async () => {
     }
   }
   leaveConsole();
-  showStatus(qs('#admin-signin-status'), 'ok', "You're logged out.");
+  showStatus(qs('#admin-signin-status'), 'ok', t('admin.loggedOut'));
+});
+
+// ---------- Language ----------
+
+/** Sets the tab title and keeps it bound for a language change. */
+function setTitle(key) {
+  const title = qs('title');
+  if (title) title.setAttribute('data-i18n', key);
+  document.title = t(key);
+}
+
+onLangChange(() => {
+  paintSession();
+  // Lists and charts are built from data: draw the open view again. Support
+  // mode keeps its editor as it is (unsaved positions are never redrawn).
+  const current = router && router.current ? router.current() : null;
+  if (signedIn && current && current !== 'support') showView(current);
+});
+
+// The choice is stored in the admin record for the daily summary email
+// (one write, only when it differs from what is stored).
+onLangPicked((lang) => {
+  if (!signedIn || !me || me.lang === lang) return;
+  call('PATCH', '/api/admin/me', { lang }).then(() => {
+    if (me) me.lang = lang;
+  }, () => {});
 });
 
 // ---------- Start ----------

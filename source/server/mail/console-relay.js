@@ -25,14 +25,15 @@ export function createConsoleRelay(options = {}) {
     /** Set to true in tests to simulate an unreachable relay. */
     fail: false,
 
-    async send(template, to, data = {}) {
+    async send(template, to, data = {}, lang = 'en') {
       if (!isValidMail(template, data) || typeof to !== 'string') throw new TypeError('Invalid mail request');
       if (relay.fail) throw new MailUnavailableError('network');
       if (!PRIORITY_TEMPLATES.has(template) && relay.remaining <= RESERVE) throw new MailUnavailableError('quota');
       if (relay.remaining <= 0) throw new MailUnavailableError('quota');
       relay.remaining -= 1;
-      relay.captured.push({ template, to, data: { ...data } });
-      if (!options.silent) out('[dev mail] ' + template + ' to ' + maskEmail(to) + ' data=' + JSON.stringify(data));
+      // English emails are recorded as before; other languages add `lang`.
+      relay.captured.push(lang && lang !== 'en' ? { template, to, data: { ...data }, lang } : { template, to, data: { ...data } });
+      if (!options.silent) out('[dev mail] ' + template + (lang && lang !== 'en' ? ' (' + lang + ')' : '') + ' to ' + maskEmail(to) + ' data=' + JSON.stringify(data));
       return { ok: true, remaining: relay.remaining };
     },
 

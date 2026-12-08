@@ -4,21 +4,28 @@
  */
 
 import { h } from '../lib/dom.js';
+import { onLangChange, t } from '../lib/i18n.js';
+import { numberField } from '../lib/number-field.js';
 import { LIMITS } from '../shared/limits.js';
 import { FIELD_KEYS, PT, SCAN_DX, SCAN_DY, validPt } from './cheque.js';
 
-/** Row labels, as in the offline tool. */
+/** Dictionary keys of the row labels, as in the offline tool. */
 export const POS_LABELS = Object.freeze({
-  date: 'Date',
-  payee: 'Beneficiary name',
-  words1: 'Amount in words – line 1',
-  words2: 'Amount in words – line 2',
-  figures: 'Amount in figures (box)'
+  date: 'app.pos.label.date',
+  payee: 'app.pos.label.payee',
+  words1: 'app.pos.label.words1',
+  words2: 'app.pos.label.words2',
+  figures: 'app.pos.label.figures'
 });
 
-/** Short labels for the phone cards and change summaries. */
+/** Dictionary keys of the short labels for the phone cards and change summaries. */
 export const SHORT_LABELS = Object.freeze({
-  date: 'Date', payee: 'Beneficiary', words1: 'Words 1', words2: 'Words 2', figures: 'Amount', nudge: 'Shift'
+  date: 'app.pos.short.date',
+  payee: 'app.pos.short.payee',
+  words1: 'app.pos.short.words1',
+  words2: 'app.pos.short.words2',
+  figures: 'app.pos.short.figures',
+  nudge: 'app.pos.short.nudge'
 });
 
 /** The editor shows positions from the real cheque's edges (stored value + scan offset). */
@@ -76,19 +83,23 @@ export function describeEdits(from, to) {
   const a = snapshot(from);
   const b = snapshot(to);
   const parts = [];
-  const size = (pt) => (pt === null ? 'auto' : String(pt));
+  const size = (pt) => (pt === null ? t('detail.auto') : String(pt));
+  const change = (what, from, to) => t('detail.change', { what, from: String(from), to: String(to) });
+  const axisOf = (k, axis) => t('detail.axis', { field: t(SHORT_LABELS[k]), axis: axis.toUpperCase() });
   for (const k of FIELD_KEYS) {
     for (const axis of ['x', 'y']) {
       if (a.fields[k][axis] !== b.fields[k][axis]) {
-        parts.push(SHORT_LABELS[k] + ' ' + axis.toUpperCase() + ' ' + r2(a.fields[k][axis] + OFF[axis]) + ' → ' + r2(b.fields[k][axis] + OFF[axis]));
+        parts.push(change(axisOf(k, axis), r2(a.fields[k][axis] + OFF[axis]), r2(b.fields[k][axis] + OFF[axis])));
       }
     }
-    if (a.fields[k].pt !== b.fields[k].pt) parts.push(SHORT_LABELS[k] + ' size ' + size(a.fields[k].pt) + ' → ' + size(b.fields[k].pt));
+    if (a.fields[k].pt !== b.fields[k].pt) {
+      parts.push(change(t('detail.size', { field: t(SHORT_LABELS[k]) }), size(a.fields[k].pt), size(b.fields[k].pt)));
+    }
   }
   for (const axis of ['x', 'y']) {
-    if (a.nudge[axis] !== b.nudge[axis]) parts.push('Shift ' + axis.toUpperCase() + ' ' + a.nudge[axis] + ' → ' + b.nudge[axis]);
+    if (a.nudge[axis] !== b.nudge[axis]) parts.push(change(axisOf('nudge', axis), a.nudge[axis], b.nudge[axis]));
   }
-  return parts.join('; ');
+  return parts.join(t('detail.separator'));
 }
 
 function inRange(axis, stored) {
@@ -102,8 +113,7 @@ function inRange(axis, stored) {
  * @returns {string}
  */
 export function rangeText(axis) {
-  const name = axis === 'x' ? 'Across (X)' : 'Down (Y)';
-  return name + ' must be between ' + r2(RANGE[axis][0] + OFF[axis]) + ' and ' + r2(RANGE[axis][1] + OFF[axis]) + ' mm.';
+  return t(axis === 'x' ? 'app.pos.rangeX' : 'app.pos.rangeY', { min: r2(RANGE[axis][0] + OFF[axis]), max: r2(RANGE[axis][1] + OFF[axis]) });
 }
 
 /**
@@ -111,7 +121,7 @@ export function rangeText(axis) {
  * @returns {string}
  */
 export function nudgeRangeText() {
-  return 'The shift must be between -' + LIMITS.nudgeMax + ' and ' + LIMITS.nudgeMax + ' mm.';
+  return t('app.pos.rangeNudge', { max: LIMITS.nudgeMax });
 }
 
 /**
@@ -146,10 +156,14 @@ export function createPositions(els) {
     els.onChange();
   }
 
+  // Numbers stay left to right with Western digits in every language.
   function numberInput(id, label, step, extra) {
-    return h('input', { class: 'input input-num', type: 'number', id, step, inputmode: 'decimal', autocomplete: 'off',
-      'aria-label': label, ...extra });
+    return numberField(h('input', { class: 'input input-num', type: 'text', id, step, inputmode: 'decimal', autocomplete: 'off', dir: 'ltr',
+      i18nAttr: { 'aria-label': label }, ...extra }));
   }
+
+  // A label key with the field's name as its {field} placeholder.
+  const named = (key, k, extra) => [key, { field: { key: POS_LABELS[k] }, ...extra }];
 
   function highlight(k) {
     return {
@@ -160,21 +174,21 @@ export function createPositions(els) {
 
   // ---------- Table (wide screens) ----------
   for (const k of FIELD_KEYS) {
-    const x = numberInput('pos_' + k + '_x', POS_LABELS[k] + ', across (X) in mm', '0.1', highlight(k));
-    const y = numberInput('pos_' + k + '_y', POS_LABELS[k] + ', down (Y) in mm', '0.1', highlight(k));
-    const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ changed by admin');
+    const x = numberInput('pos_' + k + '_x', named('app.pos.aria.x', k), '0.1', highlight(k));
+    const y = numberInput('pos_' + k + '_y', named('app.pos.aria.y', k), '0.1', highlight(k));
+    const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ ', h('span', { i18n: 'app.pos.changedByAdmin' }));
     let pt = null;
     let ptMode = null;
     if (k !== 'words2') {
-      pt = numberInput('pos_' + k + '_pt', POS_LABELS[k] + ', text size in points (empty = auto)', '0.25',
+      pt = numberInput('pos_' + k + '_pt', named('app.pos.aria.pt', k), '0.25',
         { min: String(LIMITS.ptMin), max: String(LIMITS.ptMax), placeholder: String(PT), ...highlight(k) });
-      ptMode = h('span', { class: 'ptMode', id: 'pos_' + k + '_ptm' }, 'pt (auto)');
+      ptMode = h('span', { class: 'ptMode', id: 'pos_' + k + '_ptm', i18n: 'app.pos.ptAuto' });
     }
     const tr = h('tr', { id: 'row_' + k },
-      h('td', null, h('span', { class: 'pos-name' }, POS_LABELS[k]), ' ', admin),
-      h('td', null, x, ' mm'),
-      h('td', null, y, ' mm'),
-      k === 'words2' ? h('td', { class: 'muted' }, 'same as line 1') : h('td', null, pt, ' ', ptMode));
+      h('td', null, h('span', { class: 'pos-name', i18n: POS_LABELS[k] }), ' ', admin),
+      h('td', { class: 'num' }, x, ' ', h('span', { i18n: 'app.pos.mm' })),
+      h('td', { class: 'num' }, y, ' ', h('span', { i18n: 'app.pos.mm' })),
+      k === 'words2' ? h('td', { class: 'muted', i18n: 'app.pos.sameAsLine1' }) : h('td', { class: 'num' }, pt, ' ', ptMode));
     els.tableBody.appendChild(tr);
     rows[k] = { tr, x, y, pt, ptMode, admin };
 
@@ -195,7 +209,7 @@ export function createPositions(els) {
         const ok = isFinite(v) && inRange(axis, v - OFF[axis]);
         if (!ok) {
           input.value = r2(model.fields[k][axis] + OFF[axis]);
-          note(els.note, rangeText(axis) + ' The previous value was kept.');
+          note(els.note, rangeText(axis) + ' ' + t('app.pos.kept'));
         }
       });
     }
@@ -216,11 +230,12 @@ export function createPositions(els) {
 
   // ---------- Cards with steppers (phones) ----------
   function stepper(k, what, label) {
-    const out = h('output', { class: 'stepper__value', 'aria-live': 'polite' });
-    const unit = what === 'pt' ? 'pt' : 'mm';
+    const out = h('output', { class: 'stepper__value', 'aria-live': 'polite', dir: 'ltr' });
+    const unit = what === 'pt' ? 'app.pos.pt' : 'app.pos.mm';
     const step = what === 'pt' ? PT_STEP : MM_STEP;
-    const minus = h('button', { type: 'button', class: 'btn stepper__btn', 'aria-label': POS_LABELS[k] + ', ' + label + ': minus ' + step + ' ' + unit, ...highlight(k) }, '−');
-    const plus = h('button', { type: 'button', class: 'btn stepper__btn', 'aria-label': POS_LABELS[k] + ', ' + label + ': plus ' + step + ' ' + unit, ...highlight(k) }, '+');
+    const args = { what: { key: label }, step, unit: { key: unit } };
+    const minus = h('button', { type: 'button', class: 'btn stepper__btn', i18nAttr: { 'aria-label': named('app.pos.aria.minus', k, args) }, ...highlight(k) }, '−');
+    const plus = h('button', { type: 'button', class: 'btn stepper__btn', i18nAttr: { 'aria-label': named('app.pos.aria.plus', k, args) }, ...highlight(k) }, '+');
     const apply = (dir) => {
       if (locked) return;
       if (what === 'pt') {
@@ -237,26 +252,26 @@ export function createPositions(els) {
     };
     minus.addEventListener('click', () => apply(-1));
     plus.addEventListener('click', () => apply(1));
-    return { el: h('div', { class: 'stepper-row' }, h('span', { class: 'stepper-row__label' }, label),
-      h('span', { class: 'stepper' }, minus, out, plus)), out, minus, plus };
+    return { el: h('div', { class: 'stepper-row' }, h('span', { class: 'stepper-row__label', i18n: label }),
+      h('span', { class: 'stepper', dir: 'ltr' }, minus, out, plus)), out, minus, plus };
   }
 
   for (const k of FIELD_KEYS) {
-    const sx = stepper(k, 'x', 'Across X');
-    const sy = stepper(k, 'y', 'Down Y');
-    const sp = k === 'words2' ? null : stepper(k, 'pt', 'Size pt');
+    const sx = stepper(k, 'x', 'app.pos.stepX');
+    const sy = stepper(k, 'y', 'app.pos.stepY');
+    const sp = k === 'words2' ? null : stepper(k, 'pt', 'app.pos.stepPt');
     const auto = k === 'words2' ? null : h('button', { type: 'button', class: 'btn-link pos-card__auto', hidden: true,
       onClick: () => {
         if (locked) return;
         model.fields[k].pt = null;
         fillTable(k);
         changed();
-      } }, 'Back to auto size');
-    const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ changed by admin');
+      }, i18n: 'app.pos.backToAuto' });
+    const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ ', h('span', { i18n: 'app.pos.changedByAdmin' }));
     const card = h('div', { class: 'pos-card', id: 'card_' + k, dataset: { field: k } },
-      h('div', { class: 'pos-card__head' }, h('b', { class: 'pos-name' }, POS_LABELS[k]), ' ', admin),
+      h('div', { class: 'pos-card__head' }, h('b', { class: 'pos-name', i18n: POS_LABELS[k] }), ' ', admin),
       sx.el, sy.el,
-      sp ? sp.el : h('p', { class: 'muted small pos-card__note' }, 'Text size: same as line 1'),
+      sp ? sp.el : h('p', { class: 'muted small pos-card__note', i18n: 'app.pos.sizeSameAsLine1' }),
       auto);
     els.cards.appendChild(card);
     cards[k] = { card, sx, sy, sp, auto, admin };
@@ -266,7 +281,7 @@ export function createPositions(els) {
         selected = k;
         showingAll = false;
         layoutCards();
-      } }, SHORT_LABELS[k]);
+      }, i18n: SHORT_LABELS[k] });
     els.chips.appendChild(chip);
   }
 
@@ -277,7 +292,8 @@ export function createPositions(els) {
     for (const chip of els.chips.querySelectorAll('.chip')) {
       chip.setAttribute('aria-pressed', !showingAll && chip.dataset.field === selected ? 'true' : 'false');
     }
-    els.showAll.textContent = showingAll ? 'Show one' : 'Show all';
+    els.showAll.setAttribute('data-i18n', showingAll ? 'app.pos.showOne' : 'app.pos.showAll');
+    els.showAll.textContent = t(showingAll ? 'app.pos.showOne' : 'app.pos.showAll');
     els.showAll.setAttribute('aria-expanded', showingAll ? 'true' : 'false');
   }
   els.showAll.addEventListener('click', () => {
@@ -296,11 +312,11 @@ export function createPositions(els) {
   function fillCards() {
     for (const k of FIELD_KEYS) {
       const c = cards[k];
-      c.sx.out.textContent = r2(model.fields[k].x + OFF.x).toFixed(2).replace(/0$/, '') + ' mm';
-      c.sy.out.textContent = r2(model.fields[k].y + OFF.y).toFixed(2).replace(/0$/, '') + ' mm';
+      c.sx.out.textContent = t('app.pos.mmValue', { n: r2(model.fields[k].x + OFF.x).toFixed(2).replace(/0$/, '') });
+      c.sy.out.textContent = t('app.pos.mmValue', { n: r2(model.fields[k].y + OFF.y).toFixed(2).replace(/0$/, '') });
       if (c.sp) {
         const fixed = model.fields[k].pt;
-        c.sp.out.textContent = fixed ? fixed + ' pt' : 'auto (' + (usedPt[k] ?? PT) + ')';
+        c.sp.out.textContent = fixed ? t('app.pos.ptValue', { n: fixed }) : t('app.pos.autoValue', { n: usedPt[k] ?? PT });
         c.auto.hidden = !fixed || locked;
       }
     }
@@ -323,7 +339,8 @@ export function createPositions(els) {
       const r = rows[k];
       if (!r.pt) continue;
       r.pt.placeholder = String(r2(usedPt[k] ?? model.fields[k].pt ?? PT));
-      r.ptMode.textContent = model.fields[k].pt ? 'pt (fixed)' : 'pt (auto)';
+      r.ptMode.setAttribute('data-i18n', model.fields[k].pt ? 'app.pos.ptFixed' : 'app.pos.ptAuto');
+      r.ptMode.textContent = t(model.fields[k].pt ? 'app.pos.ptFixed' : 'app.pos.ptAuto');
     }
     fillCards();
   }
@@ -331,7 +348,8 @@ export function createPositions(els) {
   function setLocked(next) {
     locked = next;
     els.unlock.checked = !locked;
-    els.lockText.textContent = locked ? '🔒 Locked – tick to edit' : '🔓 Unlocked – editing';
+    els.lockText.setAttribute('data-i18n', locked ? 'app.pos.locked' : 'app.pos.unlocked');
+    els.lockText.textContent = t(locked ? 'app.pos.locked' : 'app.pos.unlocked');
     for (const k of FIELD_KEYS) {
       for (const el of [rows[k].x, rows[k].y, rows[k].pt]) if (el) el.disabled = locked;
       for (const s of [cards[k].sx, cards[k].sy, cards[k].sp]) {
@@ -347,6 +365,7 @@ export function createPositions(els) {
 
   // ---------- Shift (nudge) ----------
   for (const [input, axis] of [[els.nudgeX, 'x'], [els.nudgeY, 'y']]) {
+    numberField(input);
     input.addEventListener('input', () => {
       const v = +input.value || 0;
       if (Math.abs(v) > LIMITS.nudgeMax) return;
@@ -357,7 +376,7 @@ export function createPositions(els) {
     input.addEventListener('change', () => {
       const v = Number(input.value);
       if (input.value.trim() === '' || !isFinite(v) || Math.abs(v) > LIMITS.nudgeMax) {
-        if (input.value.trim() !== '') note(els.nudgeNote, nudgeRangeText() + ' The previous value was kept.');
+        if (input.value.trim() !== '') note(els.nudgeNote, nudgeRangeText() + ' ' + t('app.pos.kept'));
         input.value = model.nudge[axis];
       }
     });
@@ -400,5 +419,7 @@ export function createPositions(els) {
     showSizes
   };
   layoutCards();
+  // The values in the phone cards are words too.
+  onLangChange(fillCards);
   return api;
 }

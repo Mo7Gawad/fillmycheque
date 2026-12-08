@@ -5,6 +5,7 @@
 
 import { api } from '../lib/api.js';
 import { confirmDialog } from '../lib/dialog.js';
+import { onLangChange, t, tNodes } from '../lib/i18n.js';
 import { clearStatus, showError, showStatus } from '../lib/status.js';
 import { LIMITS } from '../shared/limits.js';
 import { paths } from './endpoints.js';
@@ -15,7 +16,6 @@ export const MAX_EDGE = 1600;
 /** JPEG qualities tried in turn before the picture is made smaller. */
 export const QUALITIES = Object.freeze([0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5]);
 
-const READ_ERROR = "We couldn't read this photo. Use a JPG or PNG; it will be shrunk to 400 KB.";
 
 /**
  * Size of the picture after limiting its longest edge.
@@ -143,21 +143,17 @@ export function createPhotoCard(els) {
     els.removeBtn.hidden = !(onDevice || online);
     setUnavailable(els.removeBtn, busy || (online && !writable));
     els.toggle.setAttribute('aria-checked', online ? 'true' : 'false');
-    els.toggleState.textContent = online ? 'On' : 'Off';
+    els.toggleState.textContent = t(online ? 'app.photo.on' : 'app.photo.off');
     setUnavailable(els.toggle, busy || !item || !writable || (!online && !onDevice));
     els.toggleText.textContent = '';
     if (!item) {
-      els.toggleText.append('Choose or create a template first.');
+      els.toggleText.append(t('app.photo.chooseFirst'));
     } else if (online) {
-      const b = document.createElement('b');
-      b.textContent = 'kept in your account (encrypted)';
-      els.toggleText.append('Now: ', b, ' and on this device. Turn off to keep it on this device only.');
+      els.toggleText.append(tNodes('app.photo.nowOnline', { state: { strong: t('app.photo.inAccount') } }));
     } else if (onDevice) {
-      const b = document.createElement('b');
-      b.textContent = 'saved on this device only';
-      els.toggleText.append('Now: ', b, '. Turn on to see it on your other devices.');
+      els.toggleText.append(tNodes('app.photo.nowDevice', { state: { strong: t('app.photo.deviceOnly') } }));
     } else {
-      els.toggleText.append('Add a photo first. It stays on this device unless you turn this on.');
+      els.toggleText.append(t('app.photo.addFirstHint'));
     }
   }
 
@@ -186,13 +182,13 @@ export function createPhotoCard(els) {
     if (!file || !item) return;
     const target = item;
     setBusy(true);
-    showStatus(els.status, 'info', 'Shrinking the photo…');
+    showStatus(els.status, 'info', t('app.photo.shrinking'));
     try {
       let blob;
       try {
         blob = await shrinkToJpeg(file);
       } catch {
-        showStatus(els.status, 'error', READ_ERROR);
+        showStatus(els.status, 'error', t('app.photo.readError'));
         return;
       }
       await photoDb.putPhoto(target.id, blob);
@@ -202,13 +198,13 @@ export function createPhotoCard(els) {
       if (target.photoOnline) {
         // Keep the copy in the account the same as the one on this device.
         await upload(blob);
-        showStatus(els.status, 'ok', 'Photo saved on this device and in your account (' + Math.round(blob.size / 1024) + ' KB).');
+        showStatus(els.status, 'ok', t('app.photo.savedBoth', { kb: Math.round(blob.size / 1024) }));
       } else {
-        showStatus(els.status, 'ok', 'Photo saved on this device (' + Math.round(blob.size / 1024) + ' KB). It is only a guide and never prints.');
+        showStatus(els.status, 'ok', t('app.photo.savedDevice', { kb: Math.round(blob.size / 1024) }));
       }
     } catch (err) {
       if (err && err.name === 'ApiError') showError(els.status, err);
-      else showStatus(els.status, 'error', "This browser couldn't keep the photo. Check that it is not in private mode and try again.");
+      else showStatus(els.status, 'error', t('app.photo.keepFailed'));
     } finally {
       setBusy(false);
     }
@@ -222,11 +218,11 @@ export function createPhotoCard(els) {
       if (turnOn) {
         const stored = await photoDb.getPhoto(item.id);
         if (!stored) {
-          showStatus(els.status, 'warn', 'Add a photo first.');
+          showStatus(els.status, 'warn', t('app.photo.addFirst'));
           return;
         }
         await upload(stored.blob);
-        showStatus(els.status, 'ok', 'The photo is now kept in your account (encrypted).');
+        showStatus(els.status, 'ok', t('app.photo.nowKept'));
       } else {
         const target = item;
         // The account copy may only be in memory here; keep it on this device
@@ -237,11 +233,11 @@ export function createPhotoCard(els) {
         }
         await api('DELETE', paths.templates(target.id, 'photo'));
         els.onItemChange(target.id, { photoOnline: false });
-        showStatus(els.status, 'ok', 'The copy in your account was deleted. The photo stays on this device.');
+        showStatus(els.status, 'ok', t('app.photo.copyDeleted'));
       }
     } catch (err) {
       if (err && err.name === 'ApiError') showError(els.status, err);
-      else showStatus(els.status, 'error', "This browser couldn't read the photo. Choose it again.");
+      else showStatus(els.status, 'error', t('app.photo.readFailed'));
     } finally {
       setBusy(false);
     }
@@ -251,11 +247,9 @@ export function createPhotoCard(els) {
     if (!item || busy) return;
     const online = item.photoOnline;
     const ok = await confirmDialog({
-      title: 'Remove the photo?',
-      body: online
-        ? 'The photo is removed from this device and from your account. Printing is not affected.'
-        : 'The photo is removed from this device. Printing is not affected.',
-      confirmLabel: 'Remove photo',
+      title: t('app.photo.removeTitle'),
+      body: t(online ? 'app.photo.removeBoth' : 'app.photo.removeDevice'),
+      confirmLabel: t('app.photo.remove'),
       danger: true
     });
     if (!ok || !item) return;
@@ -269,12 +263,12 @@ export function createPhotoCard(els) {
       onDevice = false;
       show(null);
       // The Remove button is now hidden: give focus to the message instead of <body>.
-      const note = showStatus(els.status, 'ok', 'Photo removed. The standard cheque image is shown again.');
+      const note = showStatus(els.status, 'ok', t('app.photo.removed'));
       note.tabIndex = -1;
       note.focus();
     } catch (err) {
       if (err && err.name === 'ApiError') showError(els.status, err);
-      else showStatus(els.status, 'error', "This browser couldn't remove the photo. Try again.");
+      else showStatus(els.status, 'error', t('app.photo.removeFailed'));
     } finally {
       setBusy(false);
     }
@@ -290,6 +284,9 @@ export function createPhotoCard(els) {
   els.removeBtn.addEventListener('click', () => {
     if (!unavailable(els.removeBtn)) onRemove();
   });
+
+  // The switch text is worded again after a language change.
+  onLangChange(refreshState);
 
   return {
     /**

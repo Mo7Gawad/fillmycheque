@@ -4,6 +4,7 @@
  */
 
 import { h } from './dom.js';
+import { t } from './i18n.js';
 
 let instances = 0;
 
@@ -30,7 +31,7 @@ export function openDialog(options) {
   const dismissible = options.dismissible !== false;
   const actions = options.actions && options.actions.length
     ? options.actions
-    : [{ label: 'OK', value: 'ok', kind: 'primary', autofocus: true }];
+    : [{ label: t('common.ok'), value: 'ok', kind: 'primary', autofocus: true }];
 
   return new Promise((resolve) => {
     let result = null;
@@ -97,8 +98,8 @@ export async function confirmDialog(options) {
     title: options.title,
     body: options.body,
     actions: [
-      { label: options.cancelLabel || 'Cancel', value: 'cancel', kind: 'secondary', autofocus: true },
-      { label: options.confirmLabel || 'OK', value: 'confirm', kind: options.danger ? 'danger' : 'primary' }
+      { label: options.cancelLabel || t('common.cancel'), value: 'cancel', kind: 'secondary', autofocus: true },
+      { label: options.confirmLabel || t('common.ok'), value: 'confirm', kind: options.danger ? 'danger' : 'primary' }
     ]
   });
   return value === 'confirm';

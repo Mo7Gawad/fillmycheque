@@ -46,6 +46,12 @@ original offline single-file Cheque Printer, and prints identically to it
   authenticator replacement and new recovery codes.
 - **Daily maintenance job**: admin digest of pending requests and purges of
   expired data.
+- **Four languages**: English, Modern Standard Arabic, Emirati Arabic and
+  Egyptian Arabic on every page, dialog, message and email, with a
+  right-to-left layout for Arabic and Western digits everywhere. A switcher
+  on every page (each language named in its own language); the choice is
+  kept on the device and, for signed-in people, with the account so emails
+  arrive in it. The printed cheque is identical in every language.
 
 ## Architecture
 
@@ -112,7 +118,8 @@ source/
     auth/               sessions, user and admin guards, lockout, code limits, flows
     crypto/             envelope, cookie sealing, passwords, codes, TOTP, ids, HMAC
     http/               body parsing, cookies, origin guards, IP and account limiters
-    mail/               relay client, development console relay, template names
+    mail/               relay client, development console relay, template names,
+                        email language choice
     repo/               users, email index, directory, codes, templates, photos,
                         audit, activity, admin account, metadata, analytics
     routes/             auth, me, templates, prints, admin-* (including the admin workspace
@@ -122,8 +129,10 @@ source/
   public/               static site (the Vercel output directory)
     *.html              sign-in, request access, set-up, reset, app, admin, admin setup, 404
     css/                base, auth, app, print and admin styles
-    js/lib/             API client, DOM builder, code input, dialogs, QR rendering, helpers
-    js/shared/          limits and password policy shared with the server
+    js/lib/             API client, DOM builder, code input, dialogs, QR rendering,
+                        language runtime and switcher, helpers
+    js/i18n/            interface text: en.js (source), ar.js, ar-AE.js, ar-EG.js
+    js/shared/          limits, password policy and language list shared with the server
     js/pages/           scripts of the sign-in, request, set-up, reset and admin setup pages
     js/app/             main app: cheque engine, amount in words, positions,
                         templates, photos, profile, banners, API paths, print
@@ -133,12 +142,14 @@ source/
     vendor/qrcode.js    QR encoder (MIT, licence header kept)
     assets/             standard cheque image and icon
   apps-script/
-    Code.gs             mail relay to paste into Google Apps Script
+    Code.gs             mail relay to paste into Google Apps Script (English email text)
+    MailText.gs         email text in Arabic, generated from js/i18n/
     appsscript.json     Apps Script manifest
   scripts/
     dev-server.js       local server (no Vercel CLI needed)
     dev-seed.js         creates or approves local test accounts
     check.js            syntax check of every JavaScript file
+    build-mail-text.js  writes apps-script/MailText.gs from the dictionaries
   test/                 node:test suites, helpers and fixtures
   docs/
     SPEC.md             technical specification
@@ -217,7 +228,20 @@ npm run check    # syntax check of every JavaScript file
 Tests run the real route handlers against an in-memory store, fixed test
 keys, a fake clock and a capturing mail relay. They include the RFC 6238
 TOTP vectors, the relay signing protocol, and a print-position comparison
-between the original offline engine and the online one (to 0.01 mm).
+between the original offline engine and the online one (to 0.01 mm). The
+language tests check that the four dictionaries have the same keys,
+placeholders and plural forms, that no English is hard-coded in page code
+or markup (reasoned exceptions in `source/test/i18n-allow.js`), the
+right-to-left markup, and that the print is the same in every language.
+
+### Translating
+
+Translators edit only the values in `source/public/js/i18n/ar.js`,
+`ar-AE.js` and `ar-EG.js`; the rules are at the top of each file (keep every
+key and `{placeholder}`, give all six plural forms, no HTML, Western
+digits). A key missing in a language is shown in English. After
+changing `mail.*` texts run `node scripts/build-mail-text.js` and paste the
+new `apps-script/MailText.gs` into the Apps Script project.
 
 For page checks, run the dev server and take a headless Chrome screenshot
 with a throwaway profile, for example:
@@ -296,6 +320,10 @@ fixed.
   positions use CSSOM. Untrusted data is never assigned to `innerHTML`; the
   DOM is built with `textContent` (`public/js/lib/dom.js`). The strict
   Content Security Policy in `vercel.json` enforces this.
+- Text shown to people comes from the dictionaries (`t('key')`,
+  `data-i18n="key"`), never hard-coded; values are filled into `{name}`
+  placeholders as plain text. Layout uses logical CSS properties
+  (`margin-inline-start`, not `margin-left`), except on the printed cheque.
 - No new runtime dependencies; development tooling uses Node built-ins only.
 - Never commit secrets or real personal data; logs never contain emails,
   codes, passwords, cookies or IP addresses.

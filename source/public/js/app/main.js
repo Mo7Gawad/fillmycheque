@@ -4,8 +4,11 @@
  */
 
 import { api, setApiHooks } from '../lib/api.js';
-import { h, qs, replaceChildren } from '../lib/dom.js';
+import { h, replaceChildren } from '../lib/dom.js';
+import { bindText, onLangChange, onLangPicked, t, tNodes } from '../lib/i18n.js';
+import { initPageLanguage } from '../lib/lang-switch.js';
 import { createHashRouter } from '../lib/router-hash.js';
+import { toWesternDigits } from '../shared/langs.js';
 import { clearFieldError, markFieldError, showError, showStatus } from '../lib/status.js';
 import { createBanners } from './banners.js';
 import { DEFAULT_FIELDS, FIELD_KEYS, createCheque, figures } from './cheque.js';
@@ -18,6 +21,8 @@ import { createPositions } from './positions.js';
 import { createPrintReporter } from './print-report.js';
 import { createTemplates } from './templates.js';
 import { createWordsEditor, parseAmount } from './words.js';
+
+await initPageLanguage();
 
 const $ = (id) => document.getElementById(id);
 const storage = window.localStorage;
@@ -108,13 +113,20 @@ function renderWordsOut() {
   const out = $('wordsOut');
   const ua = parseAmount(inputs.amount.value);
   if (ua) {
-    replaceChildren(out,
-      'In words' + (words.isActive() ? ' (edited)' : '') + ': ', h('b', null, words.words(ua)),
-      ' ·  In figures: ', h('b', null, figures(ua)));
+    // The amount itself is what prints, so it stays in English, left to right.
+    replaceChildren(out, tNodes(words.isActive() ? 'app.main.wordsEdited' : 'app.main.words', {
+      words: h('b', { lang: 'en', dir: 'ltr' }, words.words(ua)),
+      figures: h('b', { dir: 'ltr' }, figures(ua))
+    }));
   } else {
-    out.textContent = inputs.amount.value ? 'Enter a valid amount, for example 1500 or 1500.50' : 'Amount in words will appear here.';
+    out.textContent = t(inputs.amount.value ? 'app.main.badAmount' : 'app.main.wordsEmpty');
   }
 }
+
+// The line under the amount is worded again after a language change.
+onLangChange(() => {
+  if (words) renderWordsOut();
+});
 
 /**
  * Redraws the cheque; `sample` is the test print (sample values and crosses).
@@ -233,30 +245,30 @@ function printCheque() {
   const pa = toggleBoxes.amount.checked;
   for (const el of [inputs.date, inputs.payee, inputs.amount, $('wordsEdit')]) clearFieldError(el);
   if (!pd && !pp && !pa) {
-    printBlocked('Nothing is ticked to print. Tick at least one of date, beneficiary name or amount.', toggleBoxes.date, false);
+    printBlocked(t('app.main.nothingTicked'), toggleBoxes.date, false);
     return;
   }
   const missing = [];
   const offending = [];
   if (pd && !inputs.date.value) {
-    missing.push('the date');
+    missing.push(t('app.main.missingDate'));
     offending.push(inputs.date);
   }
   if (pp && !inputs.payee.value.trim()) {
-    missing.push('the beneficiary name');
+    missing.push(t('app.main.missingPayee'));
     offending.push(inputs.payee);
   }
   if (pa && !parseAmount(inputs.amount.value)) {
-    missing.push('a valid amount');
+    missing.push(t('app.main.missingAmount'));
     offending.push(inputs.amount);
   }
   if (missing.length) {
     for (const el of offending.slice(1)) markFieldError(el, $('msg'));
-    printBlocked('Please fill in ' + missing.join(', ') + ' first (or untick it).', offending[0], true);
+    printBlocked(t('app.main.fillIn', { fields: missing.join(t('app.main.listSep')) }), offending[0], true);
     return;
   }
   if (pa && $('editWords').checked && words.isDirty()) {
-    printBlocked('Click ✓ in the amount-in-words box to apply your edit first (or untick Edit amount in words).', $('wordsEdit'), true);
+    printBlocked(t('app.main.applyWords'), $('wordsEdit'), true);
     return;
   }
   hlField = null;
@@ -275,8 +287,8 @@ function saveLast() {
 
 function readToggles() {
   try {
-    const t = JSON.parse(storage.getItem(TOGGLES_KEY) || 'null');
-    return t && typeof t === 'object' ? t : {};
+    const saved = JSON.parse(storage.getItem(TOGGLES_KEY) || 'null');
+    return saved && typeof saved === 'object' ? saved : {};
   } catch {
     return {};
   }
@@ -289,6 +301,11 @@ function todayIso() {
 
 for (const key of Object.keys(inputs)) {
   inputs[key].addEventListener('input', () => {
+    // Digits typed on an Arabic keyboard become Western digits.
+    if (key === 'amount') {
+      const western = toWesternDigits(inputs.amount.value);
+      if (western !== inputs.amount.value) inputs.amount.value = western;
+    }
     $('msg').textContent = '';
     saveLast();
     render();
@@ -427,9 +444,7 @@ async function logout() {
       offline.markOffline();
       forgetChequeDetails(storage);
       clearForm();
-      showStatus($('tpl-msg'), 'warn',
-        "You're offline, so we couldn't sign you out on the server. The cheque details were removed from this device. " +
-        'Log out again when you are back online.');
+      showStatus($('tpl-msg'), 'warn', t('app.main.logoutOffline'));
       return;
     }
     // Any other answer (already signed out included) ends the session here too.
@@ -447,7 +462,7 @@ $('menu-logout').addEventListener('click', logout);
 function setActivityBadge(n) {
   const unread = Number(n) || 0;
   const badge = $('menu-activity-badge');
-  badge.textContent = unread + ' new';
+  bindText(badge, 'app.act.new', { n: unread });
   badge.hidden = unread <= 0;
 }
 
@@ -473,9 +488,9 @@ async function showProfile(param) {
     });
   } catch {
     replaceChildren(root, h('div', { class: 'card' },
-      h('h1', { id: 'profile-title', tabindex: '-1' }, 'Profile and settings'),
-      h('p', { class: 'muted' }, 'Profile and settings could not be opened right now. Reload the page to try again.'),
-      h('p', null, h('a', { href: '#main' }, '← Back to printing'))));
+      h('h1', { id: 'profile-title', tabindex: '-1', i18n: 'app.profile.title' }),
+      h('p', { class: 'muted', i18n: 'app.main.profileFailed' }),
+      h('p', null, h('a', { href: '#main' }, h('span', { class: 'icon-dir', 'aria-hidden': 'true' }, '← '), h('span', { i18n: 'app.main.backToPrinting' })))));
   }
 }
 
@@ -499,6 +514,16 @@ router = createHashRouter({
       fitPreview();
     }
   }
+});
+
+// The choice is stored in the account for the emails sent to it: one
+// write, only when it differs from what is stored (never on the admin's
+// workspace, whose emails follow the admin console).
+onLangPicked((lang) => {
+  if (!me || isWorkspace || me.lang === lang) return;
+  api('PATCH', paths.me, { lang }).then(() => {
+    if (me) me.lang = lang;
+  }, () => {});
 });
 
 // ---------- Start ----------
@@ -532,9 +557,9 @@ async function boot() {
       } catch {
         // Without the module the page still says whose templates these are.
         const main = $('main');
-        main.insertBefore(h('div', { class: 'workspace-banner', role: 'region', 'aria-label': 'Admin workspace' },
-          h('p', { class: 'workspace-banner__text' }, h('strong', null, 'My cheques (admin workspace)'),
-            ' · your own templates, not a user’s account. ', h('a', { href: '/admin' }, 'Back to admin console'))), main.firstChild);
+        main.insertBefore(h('div', { class: 'workspace-banner', role: 'region', i18nAttr: { 'aria-label': 'app.ws.region' } },
+          h('p', { class: 'workspace-banner__text' }, h('strong', { i18n: 'app.ws.title' }),
+            ' · ', h('span', { i18n: 'app.ws.note' }), ' ', h('a', { href: '/admin', i18n: 'app.ws.back' }))), main.firstChild);
         showError($('tpl-msg'), { error: 'offline' });
       }
     }

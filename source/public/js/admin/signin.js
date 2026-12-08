@@ -4,6 +4,7 @@
  */
 
 import { api } from '../lib/api.js';
+import { t } from '../lib/i18n.js';
 import { holdButton, isHeld, releaseButton } from '../lib/countdown.js';
 import { h, qs, showOnly } from '../lib/dom.js';
 import { createOtpInput } from '../lib/otp-input.js';
@@ -37,15 +38,15 @@ export function createSignin(options) {
   const pwStatus = qs('#admin-signin-status', area);
   const pwButton = qs('#admin-signin-submit', area);
   const emailInput = qs('#admin-email', area);
-  const forgotLink = h('button', { type: 'button', class: 'btn-link', onClick: () => go('forgot') }, 'Forgot password?');
-  const password = createPasswordField({ id: 'admin-password', label: 'Password', autocomplete: 'current-password', labelExtra: forgotLink });
+  const forgotLink = h('button', { type: 'button', class: 'btn-link', onClick: () => go('forgot'), i18n: 'auth.signin.forgot' });
+  const password = createPasswordField({ id: 'admin-password', label: 'auth.signin.password', autocomplete: 'current-password', labelExtra: forgotLink });
   qs('#admin-password-slot', area).appendChild(password.element);
 
   // ---------- Step 2: authenticator code ----------
   const codeForm = qs('#admin-code-form', area);
   const codeStatus = qs('#admin-code-status', area);
   const codeButton = qs('#admin-code-submit', area);
-  const otp = createOtpInput({ label: '6-digit code', describedBy: 'admin-code-lead', onComplete: () => codeForm.requestSubmit() });
+  const otp = createOtpInput({ describedBy: 'admin-code-lead', onComplete: () => codeForm.requestSubmit() });
   qs('#admin-otp-slot', area).appendChild(otp.element);
 
   // ---------- Step 2 (alternative): recovery code ----------
@@ -60,16 +61,16 @@ export function createSignin(options) {
   const fgButton = qs('#admin-forgot-submit', area);
   const fgEmail = qs('#forgot-email', area);
   const fgRecovery = qs('#forgot-recovery', area);
-  const fgOtp = createOtpInput({ label: 'Microsoft Authenticator code', onComplete: () => fgRecovery.focus() });
+  const fgOtp = createOtpInput({ label: 'admin.forgot.codeLabel', onComplete: () => fgRecovery.focus() });
   qs('#forgot-otp-slot', area).appendChild(fgOtp.element);
 
   // ---------- New password ----------
   const npForm = qs('#admin-newpw-form', area);
   const npStatus = qs('#admin-newpw-status', area);
   const npButton = qs('#admin-newpw-submit', area);
-  const newPw = createPasswordField({ id: 'admin-new-password', label: 'New password', autocomplete: 'new-password', withRules: true,
+  const newPw = createPasswordField({ id: 'admin-new-password', label: 'auth.newPassword', autocomplete: 'new-password', withRules: true,
     emailGetter: () => fgEmail.value.trim() });
-  const confirmPw = createPasswordField({ id: 'admin-new-password2', label: 'Confirm new password', autocomplete: 'new-password',
+  const confirmPw = createPasswordField({ id: 'admin-new-password2', label: 'admin.confirmNewPassword', autocomplete: 'new-password',
     matchWith: { value: () => newPw.value() } });
   qs('#admin-newpw-slot', area).append(newPw.element, confirmPw.element);
   newPw.input.addEventListener('input', () => confirmPw.refresh());
@@ -277,7 +278,7 @@ export function createSignin(options) {
     }
     if (!confirmPw.matches()) {
       confirmPw.setInvalid(true);
-      showStatus(npStatus, 'error', "The two passwords don't match.");
+      showStatus(npStatus, 'error', t('admin.passwordsDiffer'));
       confirmPw.focus();
       return;
     }
