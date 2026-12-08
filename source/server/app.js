@@ -16,7 +16,6 @@ import { sendError } from './http/respond.js';
 import { createRouter } from './http/router-core.js';
 import { createUserLimiter } from './http/user-limit.js';
 import * as adminAuditRoutes from './routes/admin-audit.js';
-import * as adminDiagRoutes from './routes/admin-diag.js';
 import * as adminAuthRoutes from './routes/admin-auth.js';
 import * as adminProfileRoutes from './routes/admin-profile.js';
 import * as adminSupportRoutes from './routes/admin-support.js';
@@ -36,7 +35,7 @@ import { LIMITS } from '../public/js/shared/limits.js';
  */
 export const ROUTE_MODULES = [
   healthRoutes, authRoutes, meRoutes, templateRoutes, adminAuthRoutes, adminProfileRoutes,
-  adminUserRoutes, adminSupportRoutes, adminAuditRoutes, adminDiagRoutes, cronRoutes
+  adminUserRoutes, adminSupportRoutes, adminAuditRoutes, cronRoutes
 ];
 
 /**
