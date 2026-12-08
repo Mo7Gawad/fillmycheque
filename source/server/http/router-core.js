@@ -149,10 +149,13 @@ export function createRouter({ config, log, clock, ipLimiter, userLimiter }) {
 
   function sendFailure(res, err, info) {
     if (err instanceof HttpError) {
+      // Refused codes and flows are logged (code only) to trace sign-in problems.
+      if (err.status === 410 || err.status === 409) log.warn('refused', { ...info, status: err.status, error: err.code });
       sendError(res, err.status, err.code, err.extra || undefined);
       return err.status;
     }
     if (err instanceof PreconditionFailedError) {
+      log.warn('conflict', { ...info, path: err.pathname || undefined, error: err.mode || undefined });
       sendError(res, 409, 'conflict');
       return 409;
     }

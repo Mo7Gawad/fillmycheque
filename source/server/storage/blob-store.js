@@ -100,7 +100,14 @@ export function createBlobStore(options = {}) {
         if (opts.ifMatch !== undefined) putOptions.ifMatch = opts.ifMatch;
         const result = await sdk.put(pathname, text, putOptions);
         return { etag: result.etag };
-      }, { retry: !opts.createOnly && opts.ifMatch === undefined });
+      }, { retry: !opts.createOnly && opts.ifMatch === undefined }).catch((err) => {
+        // Name the file and the kind of condition for the conflict log.
+        if (err instanceof PreconditionFailedError) {
+          err.pathname = pathname;
+          err.mode = opts.createOnly ? 'create_only' : 'if_match';
+        }
+        throw err;
+      });
     },
 
     async delete(pathname, opts = {}) {
