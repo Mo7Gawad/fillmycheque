@@ -19,6 +19,7 @@ import * as photoDb from './photo-db.js';
 import { createPhotoCard } from './photos.js';
 import { createPositions } from './positions.js';
 import { createPrintReporter } from './print-report.js';
+import { askToSaveRecord, createRecordPrompt } from './record-prompt.js';
 import { createTemplates } from './templates.js';
 import { createWordsEditor, parseAmount } from './words.js';
 
@@ -44,9 +45,12 @@ let accountTag = 'x';
 // ---------- Banners, connection state and API reactions ----------
 const banners = createBanners($('banners'));
 let templates = null;
+// The cheque records page, loaded when first opened.
+let chequesModule = null;
 
 function writableChanged() {
   if (templates) templates.writableChanged();
+  if (chequesModule) chequesModule.refreshCheques();
 }
 
 const offline = createOfflineWatch({
@@ -216,7 +220,32 @@ const printReports = createPrintReporter({
   send: (days) => api('POST', paths.prints, { days }, { keepalive: true, quiet: true })
 });
 
+// After a real print the page offers to keep a record of the cheque in the
+// account. Nothing is sent unless the person chooses "Save record".
+const recordPrompt = createRecordPrompt({
+  canAsk: () => !!me && !flags.signedOut && !offline.isOffline(),
+  ask: (snapshot) => askToSaveRecord(snapshot, {
+    onSaved: () => showStatus($('tpl-msg'), 'ok', t('app.record.saved'))
+  })
+});
+
+/** The details as printed, to fill in the record dialog. */
+function recordSnapshot() {
+  const ua = parseAmount(inputs.amount.value);
+  const active = templates ? templates.activeItem() : null;
+  return {
+    date: inputs.date.value,
+    payee: inputs.payee.value,
+    amount: inputs.amount.value,
+    words: ua ? words.words(ua) : '',
+    wordsLang: words.lang(),
+    templateName: active && typeof active.name === 'string' ? active.name : ''
+  };
+}
+
 function testPrint() {
+  // A test print never asks to save a record.
+  recordPrompt.disarm();
   positions.setLocked(true);
   document.body.classList.add('guide');
   render(true);
@@ -280,6 +309,7 @@ function printCheque() {
   hlField = null;
   positions.setLocked(true);
   printReports.arm('real');
+  recordPrompt.arm(recordSnapshot());
   window.print();
 }
 
@@ -474,6 +504,24 @@ function setActivityBadge(n) {
 
 let profileModule = null;
 
+async function showChequesView() {
+  const root = $('cheques-root');
+  try {
+    chequesModule = chequesModule || await import('./cheques.js');
+    await chequesModule.showCheques({
+      root,
+      focus: !flags.booting,
+      canWrite,
+      onNetworkError: () => offline.markOffline()
+    });
+  } catch {
+    replaceChildren(root, h('div', { class: 'card' },
+      h('h1', { id: 'cheques-title', tabindex: '-1', i18n: 'app.cheques.title' }),
+      h('p', { class: 'muted', i18n: 'app.cheques.failed' }),
+      h('p', null, h('a', { href: '#main' }, h('span', { class: 'icon-dir', 'aria-hidden': 'true' }, '← '), h('span', { i18n: 'app.main.backToPrinting' })))));
+  }
+}
+
 async function showProfile(param) {
   const root = $('profile-root');
   try {
@@ -501,7 +549,7 @@ async function showProfile(param) {
 }
 
 // The admin's own workspace has no user profile (the admin's is in the console).
-const views = { main: $('view-main'), templates: $('view-templates') };
+const views = { main: $('view-main'), templates: $('view-templates'), cheques: $('view-cheques') };
 if (!isWorkspace) views.profile = $('view-profile');
 
 router = createHashRouter({
@@ -510,12 +558,15 @@ router = createHashRouter({
   onChange(name, param) {
     setMenu(false);
     if (name !== 'profile' && profileModule) profileModule.leaveProfile();
+    if (name !== 'cheques' && chequesModule) chequesModule.leaveCheques();
     if (name === 'templates') {
       templates.renderList();
       const title = $('templates-title');
       if (title && !flags.booting) title.focus();
     } else if (name === 'profile') {
       showProfile(param);
+    } else if (name === 'cheques') {
+      showChequesView();
     } else {
       fitPreview();
     }

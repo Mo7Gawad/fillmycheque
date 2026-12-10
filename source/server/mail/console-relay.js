@@ -44,3 +44,41 @@ export function createConsoleRelay(options = {}) {
   };
   return relay;
 }
+
+/**
+ * Creates the stand-in for users' own email senders, used by the dev
+ * server and tests instead of calling Apps Script web apps. The returned
+ * `factory(url, secret)` is the app's `userRelayFactory`. Every email is
+ * kept in `captured` (with the web app URL) and printed as
+ * "[dev mail own]". Setting `fail` to a reason (or `failFor[url]`) makes
+ * the sends fail with that reason.
+ * @param {{ out?: (line: string) => void, silent?: boolean }} [options]
+ * @returns {{ factory: (url: string, secret: string) => { send: Function, quota: Function }, captured: object[],
+ *   fail: string|null, failFor: Record<string, string>, calls: number }}
+ */
+export function createConsoleOwnRelays(options = {}) {
+  const out = options.out || ((line) => process.stdout.write(line + '\n'));
+  const relays = {
+    captured: [],
+    fail: null,
+    failFor: {},
+    calls: 0,
+    factory(url, secret) {
+      return {
+        async send(template, to, data = {}, lang = 'en') {
+          if (!isValidMail(template, data) || typeof to !== 'string') throw new TypeError('Invalid mail request');
+          relays.calls += 1;
+          const reason = Object.hasOwn(relays.failFor, url) ? relays.failFor[url] : relays.fail;
+          if (reason) throw new MailUnavailableError(reason);
+          relays.captured.push({ url, secret, template, to, data: { ...data }, lang: lang || 'en' });
+          if (!options.silent) out('[dev mail own] ' + template + (lang && lang !== 'en' ? ' (' + lang + ')' : '') + ' to ' + maskEmail(to) + ' data=' + JSON.stringify(data));
+          return { ok: true, remaining: null };
+        },
+        async quota() {
+          return { ok: true, remaining: null };
+        }
+      };
+    }
+  };
+  return relays;
+}

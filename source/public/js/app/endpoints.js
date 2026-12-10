@@ -12,11 +12,12 @@ export const WORKSPACE_PAGE = '/admin/workspace';
  * is where a signed-out or logged-out page goes.
  * @param {string} pathname location.pathname
  * @returns {{ isWorkspace: boolean, me: string, logout: string, home: string, prints: string,
- *   templates: (id?: string, sub?: string) => string }}
+ *   templates: (id?: string, sub?: string) => string, cheques: (id?: string) => string }}
  */
 export function endpointsFor(pathname) {
   const isWorkspace = pathname === WORKSPACE_PAGE;
   const base = isWorkspace ? '/api/admin/workspace/templates' : '/api/templates';
+  const records = isWorkspace ? '/api/admin/workspace/cheques' : '/api/cheques';
   return {
     isWorkspace,
     me: isWorkspace ? '/api/admin/workspace/me' : '/api/me',
@@ -28,6 +29,9 @@ export function endpointsFor(pathname) {
       if (id) out += '/' + encodeURIComponent(id);
       if (id && sub) out += '/' + sub;
       return out;
+    },
+    cheques(id) {
+      return id ? records + '/' + encodeURIComponent(id) : records;
     }
   };
 }

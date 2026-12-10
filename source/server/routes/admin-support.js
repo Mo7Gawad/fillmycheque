@@ -6,7 +6,7 @@
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { auditQuietly } from '../auth/admin-factors.js';
 import { updateAdminCookie } from '../auth/admin-guard.js';
-import { sendQuietly } from '../auth/user-account.js';
+import { sendQuietlyToUser } from '../auth/user-account.js';
 import { isId, newId } from '../crypto/ids.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
@@ -223,7 +223,7 @@ async function record(ctx, user, event, item, opts = {}) {
  */
 async function notifyOnce(ctx, sup, user, templateName, note) {
   if (sup.notified) return;
-  const sent = await sendQuietly(ctx, 'support_change', user.email, { templateName, note: note || '' }, mailLang(ctx, user.lang));
+  const sent = await sendQuietlyToUser(ctx, user, 'support_change', { templateName, note: note || '' }, mailLang(ctx, user.lang));
   if (!sent) return;
   // Kept on the server, so a replayed cookie cannot send the email again.
   try {

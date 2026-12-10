@@ -23,13 +23,16 @@ import * as adminSupportRoutes from './routes/admin-support.js';
 import * as adminUserRoutes from './routes/admin-users.js';
 import * as adminWorkspaceRoutes from './routes/admin-workspace.js';
 import * as authRoutes from './routes/auth.js';
+import * as chequeRoutes from './routes/cheques.js';
 import * as cronRoutes from './routes/cron.js';
 import * as healthRoutes from './routes/health.js';
+import * as mailSenderRoutes from './routes/mail-sender.js';
 import * as meRoutes from './routes/me.js';
 import * as printRoutes from './routes/prints.js';
 import * as templateRoutes from './routes/templates.js';
 import { createSecureStore } from './storage/secure-store.js';
 import { createUsageTracker } from './storage/usage.js';
+import { createRelayClient } from './mail/relay-client.js';
 import { LIMITS } from '../public/js/shared/limits.js';
 
 /**
@@ -39,7 +42,7 @@ import { LIMITS } from '../public/js/shared/limits.js';
 export const ROUTE_MODULES = [
   healthRoutes, authRoutes, meRoutes, templateRoutes, adminAuthRoutes, adminProfileRoutes,
   adminUserRoutes, adminSupportRoutes, adminWorkspaceRoutes, adminAuditRoutes, adminAnalyticsRoutes,
-  printRoutes, cronRoutes
+  printRoutes, chequeRoutes, mailSenderRoutes, cronRoutes
 ];
 
 /**
@@ -52,6 +55,7 @@ export const ROUTE_MODULES = [
  */
 export function countingMail(mail, usage) {
   return {
+    // Arguments: template, to, data, lang and optional { timeoutMs }.
     async send(...args) {
       const out = await mail.send(...args);
       try {
@@ -67,8 +71,11 @@ export function countingMail(mail, usage) {
 
 /**
  * Builds the application.
- * @param {{ config: object, store: import('./storage/store.js').Store, clock: { now(): number }, mail: object, log: object, authFloorMs?: number }} deps
- *   authFloorMs: minimum time of neutral auth answers (tests use 0)
+ * @param {{ config: object, store: import('./storage/store.js').Store, clock: { now(): number }, mail: object, log: object, authFloorMs?: number,
+ *   userRelayFactory?: (url: string, secret: string) => object }} deps
+ *   authFloorMs: minimum time of neutral auth answers (tests use 0);
+ *   userRelayFactory: client of a user's own email sender (default: the
+ *   relay client with checked redirects; tests and the dev server pass a fake)
  * @returns {((req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, route: string) => Promise<void>) & { ctx: object|null }}
  */
 export function createApp(deps) {
@@ -108,6 +115,10 @@ export function createApp(deps) {
   const ctx = {
     config, store, secureStore, envelope, sealer, passwords, sessions,
     mail: countingMail(mail, usage), log, clock, usage, ipLimiter, userLimiter, router,
+    // Own senders are called directly, so they are not counted as default-relay emails.
+    userRelayFactory: typeof deps.userRelayFactory === 'function'
+      ? deps.userRelayFactory
+      : (url, secret) => createRelayClient({ url, secret, clock, redirect: 'google' }),
     authFloorMs: Number.isFinite(deps.authFloorMs) ? deps.authFloorMs : DEFAULT_AUTH_FLOOR_MS
   };
   registerUserGuard(router);

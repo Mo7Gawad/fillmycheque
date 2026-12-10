@@ -16,6 +16,12 @@
  * project for emails in Arabic; without it every email is in English.
  */
 
+// Both null in the default relay. A user's own relay (the copy the app
+// serves on its set-up page) fixes the only recipient and the site address
+// here, so it can send only to that account's own email.
+var FIXED_TO = null;
+var FIXED_APP_URL = null;
+
 var RELAY_VERSION = 1;
 var MAX_BODY = 8192;
 var MAX_SKEW_MS = 5 * 60 * 1000;
@@ -84,7 +90,27 @@ var MAIL_EN = {
   'mail.digest.subject': 'fillmycheque: access requests waiting',
   'mail.digest.text#one': '{count} access request is waiting for your review ({newCount} new since the last summary).',
   'mail.digest.text#other': '{count} access requests are waiting for your review ({newCount} new since the last summary).',
-  'mail.digest.link': 'Open the admin page'
+  'mail.digest.link': 'Open the admin page',
+  'mail.chequeSoon.subject': 'Reminder: a cheque you issued is due soon',
+  'mail.chequeSoon.text#one': 'This is a reminder that the cheque below is dated {chequeDate}, {count} day from today.',
+  'mail.chequeSoon.text#other': 'This is a reminder that the cheque below is dated {chequeDate}, {count} days from today.',
+  'mail.chequeTomorrow.subject': 'Reminder: your cheque is due tomorrow',
+  'mail.chequeTomorrow.text': 'The cheque below is dated tomorrow, {chequeDate}, and may be presented for payment from tomorrow. Please make sure the funds are available in your account today.',
+  'mail.cheque.beneficiary': 'Beneficiary: {beneficiary}',
+  'mail.cheque.amount': 'Amount: AED {amount}',
+  'mail.cheque.number': 'Cheque number: {chequeNo}',
+  'mail.cheque.funds': 'Please make sure sufficient funds are available in your account by the cheque date so that the cheque is not returned.',
+  'mail.cheque.why': 'You receive this reminder because the cheque is marked as Scheduled in your fillmycheque cheque records. Once the beneficiary has cashed it, mark it as Cashed by beneficiary to stop further reminders.',
+  'mail.cheque.whyLast': 'You receive this reminder because the cheque is marked as Scheduled in your fillmycheque cheque records. This is the last reminder for this cheque.',
+  'mail.cheque.open': 'Open my cheque records',
+  'mail.senderTest.subject': 'Your fillmycheque email sender test code',
+  'mail.senderTest.intro': 'Your own email sender for fillmycheque is working. Enter this code on the set-up page to turn it on:',
+  'mail.senderTest.expires': 'It expires in 10 minutes.',
+  'mail.senderTest.ignore': 'If you did not set up your own email sender for fillmycheque, you can ignore this email; nothing changes until the code is entered.',
+  'mail.senderChanged.subject': 'Your fillmycheque emails now come from your own sender',
+  'mail.senderChanged.text': 'Sign-in codes and notifications of your fillmycheque account are now sent through your own email sender (a Google Apps Script web app) instead of the default sender.',
+  'mail.senderChanged.ok': 'If you set this up, there is nothing else to do.',
+  'mail.senderChanged.notYou': 'If this wasn\'t you, reply to this email straight away to let the admin know. The admin can switch your account back to the default sender.'
 };
 
 // Languages the relay accepts besides English (the server leaves `lang` out
@@ -266,8 +292,78 @@ var TEMPLATES = {
         ]
       };
     }
+  },
+  cheque_due_soon: {
+    keys: ['days', 'chequeDate', 'beneficiary', 'amount', 'chequeNo', 'place'],
+    priority: false,
+    build: function (d, appUrl, L) {
+      return {
+        subject: L('mail.chequeSoon.subject'),
+        blocks: chequeBlocks(d, appUrl, L, L('mail.chequeSoon.text', { count: d.days, chequeDate: d.chequeDate }), false)
+      };
+    }
+  },
+  cheque_due_tomorrow: {
+    keys: ['chequeDate', 'beneficiary', 'amount', 'chequeNo', 'place'],
+    priority: false,
+    build: function (d, appUrl, L) {
+      return {
+        subject: L('mail.chequeTomorrow.subject'),
+        blocks: chequeBlocks(d, appUrl, L, L('mail.chequeTomorrow.text', { chequeDate: d.chequeDate }), true)
+      };
+    }
+  },
+  sender_test: {
+    // Sent while a user sets up their own email sender (SPEC 10.5).
+    keys: ['code'],
+    priority: false,
+    build: function (d, appUrl, L) {
+      return {
+        subject: L('mail.senderTest.subject'),
+        blocks: [
+          { text: L('mail.senderTest.intro') },
+          { code: d.code },
+          { text: L('mail.senderTest.expires') },
+          { muted: L('mail.senderTest.ignore') }
+        ]
+      };
+    }
+  },
+  sender_changed: {
+    // Sent by the default relay when an own email sender is turned on
+    // (SPEC 9.12), so the change cannot go unnoticed.
+    keys: [],
+    priority: true,
+    build: function (d, appUrl, L) {
+      return {
+        subject: L('mail.senderChanged.subject'),
+        blocks: [
+          { text: L('mail.senderChanged.text') },
+          { text: L('mail.senderChanged.ok') },
+          { muted: L('mail.senderChanged.notYou') }
+        ]
+      };
+    }
   }
 };
+
+/**
+ * The blocks of a cheque reminder: the lead text, the cheque's details, the
+ * funds reminder, the link to the records and why the email was sent. The
+ * link goes to the user's app or to the admin's workspace, from APP_URL only.
+ * The last reminder (`last`) already asks for the funds in its lead text and
+ * says it is the last one.
+ */
+function chequeBlocks(d, appUrl, L, lead, last) {
+  var blocks = [{ text: L('mail.hello') }, { text: lead },
+    { text: L('mail.cheque.beneficiary', { beneficiary: d.beneficiary }) },
+    { text: L('mail.cheque.amount', { amount: d.amount }) }];
+  if (d.chequeNo) blocks.push({ text: L('mail.cheque.number', { chequeNo: d.chequeNo }) });
+  if (!last) blocks.push({ text: L('mail.cheque.funds') });
+  blocks.push({ link: { label: L('mail.cheque.open'), url: appUrl + (d.place === 'ws' ? '/admin/workspace#cheques' : '/app#cheques') } });
+  blocks.push({ muted: L(last ? 'mail.cheque.whyLast' : 'mail.cheque.why') });
+  return blocks;
+}
 
 /**
  * Plural form of a count: English one/other, Arabic the six CLDR forms.
@@ -379,7 +475,13 @@ var VALUE_RULES = {
   note: function (v) { return isPlainText(v, 200); },
   templateName: function (v) { return isPlainText(v, 60); },
   count: isCount,
-  newCount: isCount
+  newCount: isCount,
+  days: function (v) { return typeof v === 'number' && Math.floor(v) === v && v >= 2 && v <= 10; },
+  chequeDate: function (v) { return typeof v === 'string' && /^\d{2}-\d{2}-\d{4}$/.test(v); },
+  beneficiary: function (v) { return isPlainText(v, 200); },
+  amount: function (v) { return typeof v === 'string' && /^\d{1,3}(,\d{3}){0,3}\.\d{2}$/.test(v); },
+  chequeNo: function (v) { return typeof v === 'string' && /^[A-Za-z0-9-]{0,20}$/.test(v); },
+  place: function (v) { return v === 'app' || v === 'ws'; }
 };
 
 /**
@@ -456,7 +558,7 @@ function decodePayload(p) {
 }
 
 function readAppUrl(props) {
-  var url = props.getProperty('APP_URL');
+  var url = FIXED_APP_URL !== null ? FIXED_APP_URL : props.getProperty('APP_URL');
   if (typeof url !== 'string') return null;
   url = url.replace(/\/+$/, '');
   return APP_URL_RE.test(url) ? url : null;
@@ -508,6 +610,10 @@ function handleRequest(contents) {
       return { ok: false, error: 'bad_template' };
     }
     if (typeof payload.to !== 'string' || payload.to.length > 254 || !EMAIL_RE.test(payload.to)) {
+      return { ok: false, error: 'bad_recipient' };
+    }
+    // A user's own relay sends only to its account's address.
+    if (FIXED_TO !== null && payload.to.toLowerCase() !== String(FIXED_TO).toLowerCase()) {
       return { ok: false, error: 'bad_recipient' };
     }
     if (!validateData(payload.template, payload.data)) return { ok: false, error: 'bad_data' };

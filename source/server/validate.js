@@ -270,3 +270,83 @@ export function maskEmail(email) {
   if (at < 1) return '•••';
   return [...text.slice(0, at)][0] + '•••' + text.slice(at);
 }
+
+/**
+ * Validates the date of a cheque record: a real yyyy-mm-dd day from two
+ * years before `today` to five years after it.
+ * @param {unknown} input
+ * @param {string} today yyyy-mm-dd (UAE day)
+ * @returns {string|null}
+ */
+export function validChequeDate(input, today) {
+  if (typeof input !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input)) return null;
+  const [y, m, d] = input.split('-').map(Number);
+  const ms = Date.UTC(y, m - 1, d);
+  if (new Date(ms).toISOString().slice(0, 10) !== input) return null;
+  const year = Number(today.slice(0, 4));
+  const min = String(year - 2).padStart(4, '0') + today.slice(4);
+  const max = String(year + 5).padStart(4, '0') + today.slice(4);
+  return input >= min && input <= max ? input : null;
+}
+
+/**
+ * Validates a beneficiary name as printed: 1-200 characters of plain text
+ * after normalisation, with at least one letter or digit.
+ * @param {unknown} input
+ * @returns {string|null}
+ */
+export function validBeneficiary(input) {
+  const name = cleanText(input, LIMITS.beneficiaryMax);
+  return name && VISIBLE_RE.test(name) ? name : null;
+}
+
+/**
+ * Validates an optional cheque number: up to 20 letters, digits and
+ * dashes. Undefined and null give ''.
+ * @param {unknown} input
+ * @returns {string|null}
+ */
+export function validChequeNo(input) {
+  if (input === undefined || input === null) return '';
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  return text.length <= LIMITS.chequeNoMax && /^[A-Za-z0-9-]*$/.test(text) ? text : null;
+}
+
+/**
+ * Validates the amount in words of a record (may be empty when the amount
+ * was not printed): plain text of at most 300 characters.
+ * @param {unknown} input
+ * @returns {string|null}
+ */
+export function validWords(input) {
+  if (input === undefined || input === null) return '';
+  return cleanText(input, LIMITS.chequeWordsMax);
+}
+
+const RELAY_URL_RE = /^https:\/\/script\.google\.com\/(?:macros\/s|a\/macros\/[a-z0-9.-]{1,253}\/s)\/[A-Za-z0-9_-]{20,200}\/exec$/;
+
+/**
+ * Validates the web app URL of a user's own mail sender (SPEC 10.5): only
+ * `https://script.google.com/macros/s/<id>/exec`, or the Google Workspace
+ * form `https://script.google.com/a/macros/<domain>/s/<id>/exec`. No query,
+ * fragment, port or credentials, so the server can never be pointed at
+ * another host. Surrounding spaces are removed.
+ * @param {unknown} input
+ * @returns {string|null}
+ */
+export function validRelayUrl(input) {
+  if (typeof input !== 'string') return null;
+  const text = input.trim();
+  if (!text || text.length > LIMITS.senderUrlMax || !RELAY_URL_RE.test(text)) return null;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  // The pattern already rules these out; the parsed URL is checked as well.
+  if (url.protocol !== 'https:' || url.hostname !== 'script.google.com' || url.port || url.username ||
+    url.password || url.search || url.hash || url.href !== text) return null;
+  return text;
+}

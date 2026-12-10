@@ -7,7 +7,7 @@ import { normaliseLang } from '../../public/js/shared/langs.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { checkPassword } from '../../public/js/shared/password-policy.js';
 import { clearFlow, codeSentBody, readFlowOrFail, startFlow } from '../auth/flows.js';
-import { assertNotLocked, recordUserFailure, sendQuietly, signInOnDevice } from '../auth/user-account.js';
+import { assertNotLocked, recordUserFailure, sendQuietlyToUser, signInOnDevice } from '../auth/user-account.js';
 import { isOtpCode } from '../crypto/codes.js';
 import { newId } from '../crypto/ids.js';
 import { invalidInput } from '../http/guards.js';
@@ -116,6 +116,8 @@ async function getMe(ctx) {
     })),
     activityUnread: unreadCount(items, user.activitySeenAt),
     lang: user.lang,
+    // Which sender sends this account's emails; no address or secret.
+    mailSender: { mode: user.mail.mode, failedAt: user.mail.own ? user.mail.own.failedAt : null },
     saveAllowance: await saveAllowance(ctx, user.id)
   };
 }
@@ -199,7 +201,7 @@ async function passwordConfirm(ctx) {
     apply: (u) => ({ ...u, passwordHash: pendingHash, passwordChangedAt: nowIso })
   });
   clearFlow(ctx, ctx.res);
-  await sendQuietly(ctx, 'password_changed', saved.email, {}, mailLang(ctx, saved.lang, { self: true }));
+  await sendQuietlyToUser(ctx, saved, 'password_changed', {}, mailLang(ctx, saved.lang, { self: true }));
   return { ok: true };
 }
 
@@ -252,7 +254,8 @@ async function deleteMe(ctx) {
     // The account is already gone; a missing audit line must not undo that.
     ctx.log.warn('audit_failed', { uid: user.id, error: err && err.name ? err.name : 'Error' });
   }
-  await sendQuietly(ctx, 'account_deleted', user.email, {}, mailLang(ctx, user.lang, { self: true }));
+  // The record read before the deletion still names the account's sender.
+  await sendQuietlyToUser(ctx, user, 'account_deleted', {}, mailLang(ctx, user.lang, { self: true }));
   return { ok: true };
 }
 

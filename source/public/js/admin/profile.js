@@ -17,6 +17,8 @@ import { clearFieldError, clearStatus, markFieldError, showStatus } from '../lib
 import { formatRecoveryTyping, groupKey, normaliseRecoveryInput, RECOVERY_TOTAL, recoveryLeftText } from './codes.js';
 import { describeAdminError, showAdminError } from './messages.js';
 import { createRecoveryCodes } from './recovery-codes.js';
+import { adminPanelOptions } from './sender.js';
+import { createMailSenderPanel } from '../lib/mail-sender.js';
 import { call } from './state.js';
 
 /** At or below this many recovery codes left the count is shown as a warning. */
@@ -528,6 +530,17 @@ function signinsCard(me) {
     h('div', { class: 'pf-actions' }, button, h('span', { class: 'muted small', id: 'pa-logoutall-note', i18n: 'admin.profile.logoutAllNote' })));
 }
 
+// ---------- Email sender ----------
+
+let senderPanel = null;
+
+function senderCard() {
+  const slot = h('div', { class: 'pf-sender' });
+  if (senderPanel) senderPanel.destroy();
+  senderPanel = createMailSenderPanel({ root: slot, ...adminPanelOptions('/api/admin/me/mail-sender', 'self') });
+  return card('pa-sender', 'sender.title', h('p', { class: 'muted small', i18n: 'admin.sender.ownLead' }), slot);
+}
+
 /**
  * Renders the admin profile page into `root` with fresh account details.
  * @param {{ root: HTMLElement, refreshMe: () => Promise<object>, onLoggedOutAll: () => void }} deps
@@ -551,7 +564,8 @@ export async function showAdminProfile(deps) {
     h('h1', { id: 'profile-title', class: 'pf-title', tabindex: '-1', i18n: 'admin.profile.title' }),
     h('div', { class: 'pf-grid' },
       h('div', { class: 'pf-col' }, profileCard(me), passwordCard(me)),
-      h('div', { class: 'pf-col' }, authenticatorCard(), signinsCard(me)))));
+      h('div', { class: 'pf-col' }, authenticatorCard(), signinsCard(me))),
+    senderCard()));
   paintFacts();
 }
 

@@ -7,7 +7,7 @@ import { createApp } from '../../server/app.js';
 import { createClock } from '../../server/clock.js';
 import { loadConfig } from '../../server/config.js';
 import { createLogger } from '../../server/log.js';
-import { createConsoleRelay } from '../../server/mail/console-relay.js';
+import { createConsoleOwnRelays, createConsoleRelay } from '../../server/mail/console-relay.js';
 import { createMemoryStore } from '../../server/storage/memory-store.js';
 
 /** Fixed start time used by tests: 2026-12-07T08:00:00Z. */
@@ -55,15 +55,20 @@ export function testConfig(overrides = {}) {
 /**
  * Builds an app for tests.
  * @param {{ now?: number, store?: object, env?: Record<string, string>, config?: object, authFloorMs?: number }} [options]
- * @returns {{ app: Function, ctx: object, store: object, mail: object, clock: object, config: object, log: object }}
+ * @returns {{ app: Function, ctx: object, store: object, mail: object, ownMail: object, clock: object, config: object, log: object }}
  */
 export function makeApp(options = {}) {
   const clock = createClock(options.now === undefined ? T0 : options.now);
   const config = options.config || testConfig(options.env);
   const store = options.store || createMemoryStore({ clock });
   const mail = createConsoleRelay({ silent: true });
+  // Users' own email senders: never a network call in tests.
+  const ownMail = createConsoleOwnRelays({ silent: true });
   const log = createLogger({ silent: true, capture: true });
   // No minimum answer time in tests; timing is covered separately.
-  const app = createApp({ config, store, clock, mail, log, authFloorMs: options.authFloorMs === undefined ? 0 : options.authFloorMs });
-  return { app, ctx: app.ctx, store, mail, clock, config, log };
+  const app = createApp({
+    config, store, clock, mail, log, userRelayFactory: ownMail.factory,
+    authFloorMs: options.authFloorMs === undefined ? 0 : options.authFloorMs
+  });
+  return { app, ctx: app.ctx, store, mail, ownMail, clock, config, log };
 }

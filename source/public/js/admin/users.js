@@ -105,7 +105,7 @@ function emailLangSelect() {
 
 /**
  * Wires the Users view.
- * @param {{ root: HTMLElement, onOpenTemplates: (entry: object) => void }} options
+ * @param {{ root: HTMLElement, onOpenTemplates: (entry: object) => void, onOpenSender?: (entry: object) => void }} options
  * @returns {{ show: () => Promise<void>, refresh: () => Promise<void> }}
  */
 export function createUsersView(options) {
@@ -356,7 +356,8 @@ export function createUsersView(options) {
   }
 
   function rowFor(entry) {
-    const email = cell('admin.users.col.email', h('span', { class: 'cell-email', dir: 'ltr' }, entry.email));
+    const email = cell('admin.users.col.email', h('span', { class: 'cell-email', dir: 'ltr' }, entry.email),
+      entry.sender === 'own' ? [' ', h('span', { class: 'badge badge--info tag-own-mail' }, t('admin.users.ownMailTag'))] : null);
     const name = cell('admin.users.col.name', h('bdi', null, entry.name || '—'));
     const aria = (key) => ({ 'aria-label': t(key, { email: entry.email }) });
     if (tab === 'pending') {
@@ -385,6 +386,7 @@ export function createUsersView(options) {
             () => options.onOpenTemplates(entry), aria(canEdit ? 'admin.users.aria.open' : 'admin.users.aria.view')),
           button(t('admin.users.block'), 'btn-secondary', () => block(entry), aria('admin.users.aria.block')),
           button(t('admin.users.changeEmailMenu'), 'btn-secondary', () => changeEmail(entry), aria('admin.users.aria.changeEmail')),
+          button(t('admin.users.senderMenu'), 'btn-secondary', () => options.onOpenSender && options.onOpenSender(entry), aria('admin.users.aria.sender')),
           button(t('admin.users.removeMenu'), 'btn-danger', () => remove(entry), aria('admin.users.aria.remove')))));
     }
     return h('tr', null, email, name,

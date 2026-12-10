@@ -45,6 +45,10 @@ export const ACTION_CODES = Object.freeze({
   'user.email_changed': 'ue',
   'user.deleted_self': 'ud',
   'user.reverted_admin_change': 'uv',
+  'user.mail_sender_on': 'mo',
+  'user.mail_sender_off': 'mf',
+  'admin.mail_sender_on': 'am',
+  'admin.mail_sender_off': 'af',
   'system.purge': 'yp',
   'system.digest': 'yd'
 });

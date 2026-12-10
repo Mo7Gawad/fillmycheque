@@ -38,13 +38,15 @@ recovery code; never an email code.
 
 | Asset | Why it matters |
 | --- | --- |
-| Cheque content (date, beneficiary, amount) | Financial and personal data. Never leaves the device (see 7). |
+| Cheque content (date, beneficiary, amount) | Financial and personal data. The live form stays on the device; only cheques the user chooses to save as records are stored, encrypted, in the account (see 7). |
+| Cheque records and the reminder due index | A record shows whom the user pays, how much and when. Stored encrypted in one file per owner, deleted with the account; the due index holds ids and dates only. Reminder emails carry the details of one Scheduled cheque. |
 | User accounts (email, name, password hash, sessions) | Account takeover would allow template tampering, i.e. misprinted cheques. |
 | Calibration templates | Integrity matters: a moved field prints in the wrong place on a real cheque. |
 | Opt-in cheque photos | May show a name, account number, IBAN and the cheque code line. |
 | Admin account (password hash, TOTP secret, recovery codes) | Full control of users and support mode. |
 | Server keys (`DATA_KEY`, `SESSION_KEY`, `OTP_KEY`, `INDEX_KEY`, `PASSWORD_PEPPER`, `MAIL_RELAY_SECRET`, `CRON_SECRET`) | Protect every other asset. |
 | Free-tier quotas (Blob writes, Gmail sends) | Exhausting them is a denial of service. |
+| Own email sender of an account (web app URL and its per-account relay secret) | Whoever holds them can send that account's fixed templates to its own address; if they are wrong or broken, the account receives no codes. Stored encrypted in the account record; the secret is shown once. |
 | Audit log and user activity | Accountability of admin actions. |
 
 ---
@@ -82,6 +84,13 @@ recovery code; never an email code.
   reach it, and the user guard never accepts it; support routes refuse it
   and never read it, so support mode (a user's data) and the workspace (the
   admin's data) stay separate.
+* **Cheque records.** A record is sent only when the user confirms "Save
+  record" after a real print; the routes take the owner from the session
+  (`ctx.auth.owner`: the user, or the admin's `workspaceId` through the
+  workspace guard), so an id of another owner's record answers 404. The
+  daily job reads the due index (ids and dates only), then only the owners
+  and records it needs, and sends reminders through the relay like any
+  other email.
 * **Print reports and analytics.** A signed-in page reports how many print
   dialogs completed per day (`POST /api/prints`, or the workspace route for
   the admin) with the session cookie, the `Origin` check and a strict body
@@ -90,6 +99,16 @@ recovery code; never an email code.
   report route checks the admin session without extending its idle time,
   so reports sent without an admin action never keep it alive. The analytics view
   (`GET /api/admin/analytics`) needs the admin session and only reads.
+* **Function → a user's own relay.** A user (or the admin) may have their
+  emails sent by an Apps Script web app in their own Google account. The
+  URL is typed by the user, so it is untrusted: only
+  `https://script.google.com/macros/s/<id>/exec` (or the Workspace
+  `/a/macros/<domain>/s/` form) is accepted, the function never follows a
+  redirect except one 302/303 to `https://script.googleusercontent.com`, and
+  replies are capped at 8 KB. The request uses the same HMAC protocol with
+  a per-account secret; the script the site serves sends only to the
+  account's own address (`FIXED_TO`) with links only from the site's
+  address (`FIXED_APP_URL`). There is no fallback to the default sender.
 * **Vercel Cron → function.** Authenticated with `CRON_SECRET`.
 * **Platform accounts.** Vercel, GitHub and Google accounts are the outer
   perimeter: whoever controls Vercel holds both the data and the keys.
@@ -122,6 +141,9 @@ recovery code; never an email code.
 | T20 | The daily orphan sweep deleting the admin's workspace (it has no user file) | Loss of the admin's templates | The admin record is read after the listing and its `workspaceId` is kept; if the record cannot be read nothing is deleted and the run is partial | None known |
 | T21 | Inflating print counts (a script posting reports) or using reports to burn the write budget | Misleading analytics, Blob writes | Session and `Origin` required; `reports` limiter (6 an hour, 10 a day per account); strict body (only `days`, at most 7 recent days, earlier-month days only on the 1st, counts 0-20); at most 50 prints per account and day stored, enforced on the stored count across instances; a report is flushed at once at most twice a UTC day per account and instance, at most once a minute and 6 times an hour per instance, never above 70 % of the month's writes, and each such flush is charged to the account's monthly write allowance (stored, across instances); other reports ride the normal flushes | One account can add about 50 prints a day; it shows in the top users table (A16) |
 | T22 | Analytics leaking cheque contents or linking a removed person to their history | Privacy | Only counts and day masks are stored, never amounts, names, dates or template names; the body of a report cannot carry anything else; on removal or self-deletion only the print counts of the per-account entries are kept, merged into one shared entry per month with other removed accounts, and the activity masks, per-day counts and write counts are dropped; a monthly sweep catches late counts and checks each user file before anonymising, so a live account is never touched; the page lists users from the directory only | Day totals keep the removed account's prints without a name; removed accounts no longer count as active users |
+| T23 | Cheque records exposed: another account reading or changing a record, a stored record or index leaking cheque details, or details left after the account is gone | Privacy (whom a user pays, how much and when) | Records sent only after the user confirms; owner from the session only, other owners' ids answer 404; one envelope-encrypted file per owner (path-bound AAD); the due index holds only ids, dates and the last stage; strict validation (plain text, lengths, date range, amount format); no copies in audit, activity or logs; records and index entries deleted with the account, with a second pass and the daily orphan sweep | The details are in the account like any other account data (protected by the keys, A5); reminder emails carry one cheque's details (T24) |
+| T25 | Own email sender: server-side request forgery through the typed URL, a script sending to someone else, the per-account secret leaking, a session thief pointing the account's codes at their own web app, or a broken sender locking the user out | Internal network reach, phishing, account takeover, lock-out | URL rule (only Apps Script `/exec` URLs, no port, credentials, query or fragment), manual redirects limited to `script.googleusercontent.com`, 8 KB reply cap, HTML replies refused; the served script hard-codes the account's address and the site address, values checked and escaped as JSON; same HMAC, timestamp and nonce rules; secret from `randomBytes(32)`, shown once, stored only in the encrypted account record, never logged or audited; activation only after a test code sent through the new web app is typed back (10 minutes, 5 tries, 5 tests a day, `sender` limiter, content budget); every set-up step needs a live session, and creating the secret needs the current password (a wrong one counts towards the lockout; fresh authenticator code for the admin); activation sends a `sender_changed` notice through the default sender, and `password_changed` and `account_locked` always use the default sender; activation and reset audited, admin changes shown to the user, "Own email" tag in the admin list; no fallback (a failing own sender fails the send, `503 own_mail_failed`); the user can switch back at any time and the admin can reset it (also reset on an email change) | Someone who has both a live session and the password can move the account's codes to a web app they control (with `FIXED_TO` edited by hand); the holder is told through the default sender, and the change is audited, tagged in the admin list and reversible by the admin (A19) |
+| T24 | Reminder emails: details of a cheque travelling through Gmail, emails to the wrong person, or reminders burning the Gmail quota | Privacy, denial of service | Sent only for Scheduled records, only to the address of the account (or `ADMIN_EMAIL` for the workspace), built by the relay from fixed templates with strict data checks and HTML escaping, links only from `APP_URL`; subjects carry no cheque data; not priority emails, so the relay's reserve for security notices stays; at most 25 a run and sends stop after a `quota` answer; each stage claimed with a conditional write before sending, so it goes at most once | The email holds the beneficiary, amount, date and number of one cheque, like the user's own bank notices; stated in the privacy texts |
 
 ---
 
@@ -162,6 +184,8 @@ Paths are relative to `source/`.
 | S29 | Admin workspace isolated: own owner id with no user file, directory or email entry (not a user, not under `MAX_USERS`); only the admin session reaches it; never a support target; own `ws` write allowance; never removed by the orphan sweep | `server/auth/admin-guard.js`, `server/routes/admin-workspace.js`, `server/routes/templates.js`, `server/routes/admin-support.js`, `server/routes/cron.js`, `public/js/app/endpoints.js`, `public/js/app/workspace.js` |
 | S30 | Analytics hold counts only and are anonymised when an account is removed or deleted (totals kept); admin-only, read-only route; usage files never purged | `server/storage/stats.js`, `server/storage/usage.js`, `server/repo/analytics.js`, `server/repo/user-data.js`, `server/routes/admin-analytics.js`, `server/routes/cron.js` |
 | S31 | Print reports bounded: session and `Origin` checks, `reports` limiter, strict body, 50 prints per account and day stored, immediate flushes limited per account and day and charged to its monthly allowance, stopped at 70 % of the write budget; workspace reports never extend the admin idle time | `server/routes/prints.js`, `server/http/user-limit.js`, `server/storage/usage.js`, `public/js/app/print-report.js` |
+| S32 | Cheque records: sent only after "Save record" following a real print; encrypted, one file per owner, reachable only by that owner (404 otherwise); strict input checks and step rules; content writes under the per-account allowance; no audit, activity or log copies; due index with ids and dates only; deleted with the account (both passes) and swept as orphans; reminders only for Scheduled records, each stage claimed before sending and sent at most once, at most 25 non-priority emails a run, stopped on `quota` | `public/js/shared/cheques.js`, `server/repo/cheques.js`, `server/repo/cheque-due.js`, `server/routes/cheques.js`, `server/routes/cron.js`, `server/repo/user-data.js`, `server/mail/deliver.js`, `public/js/app/record-prompt.js`, `public/js/app/cheques.js` |
+| S33 | Own email sender: Apps Script `/exec` URLs only, redirects only to `script.googleusercontent.com`, 8 KB replies; served script fixed to the account's address and the site address; per-account secret shown once, encrypted at rest, never logged; activation only after a test code through the new sender; `sender` limiter and content budget; no fallback; reset by the user, by the admin with step-up, and on an email change; audited, user activity for admin changes | `server/validate.js`, `server/mail/relay-client.js`, `server/mail/user-mail.js`, `server/mail/deliver.js`, `server/repo/mail-sender.js`, `server/routes/mail-sender.js`, `server/routes/admin-users.js`, `apps-script/Code.gs`, `scripts/build-user-relay.js`, `public/js/lib/mail-sender.js` |
 
 Further controls:
 
@@ -243,7 +267,9 @@ refuses anything else. Rotation rules are in DEPLOYMENT.md section 11.
 
 | Data | Where | Protection | Retention |
 | --- | --- | --- | --- |
-| Date, beneficiary, amount, amount in words | Browser only (`localStorage` `fmc.lastInput.v1`, `fmc.customWords.v1`) | Never sent to the server | Cleared on log out and account deletion |
+| Date, beneficiary, amount, amount in words (the live form) | Browser only (`localStorage` `fmc.lastInput.v1`, `fmc.customWords.v1`) | Not sent to the server while typing and printing | Cleared on log out and account deletion |
+| Cheque records: date, beneficiary, amount, amount in words, template name, cheque number, note, status and its times (only the cheques the user chose to save) | Blob `cheques/<ownerId>.enc` (a user id, or the admin's `workspaceId`) | Envelope encryption; one file per owner; owner from the session only | Until the record or the account is deleted |
+| Reminder due index: owner id, record id, cheque date, last reminder stage | Blob `meta/cheque-due.enc` | Envelope encryption; no cheque details | Entries dropped once the date has come, the record or owner is gone, or the account is deleted |
 | Print ticks, active template, unsaved position drafts | Browser `localStorage` (drafts and template choice tagged per account) | Device only | Until saved / account deletion |
 | Cheque photos (default) | Browser IndexedDB `fillmycheque/photos`, tagged per account | Device only; never printed | Until removed / deletion of that account (its own photos only) |
 | Cheque photo (opt-in, per template) | Blob `photos/<userId>/<tplId>.enc` | Envelope encryption; JPEG re-encoded, no EXIF, ≤ 400 KB | Until switched off, template or account deleted |
@@ -260,7 +286,7 @@ refuses anything else. Rotation rules are in DEPLOYMENT.md section 11.
 | Analytics: day totals (prints real/test, sign-ins and failures, requests, approvals, invites, rejections, removals, emails sent, storage operations) and per-account counts (prints, days with activity) | Blob `meta/usage-<yyyy-mm>.enc` (`days`, `people`) | Envelope encryption; counts only, no cheque content; keys are random account ids; when the account is removed or deleted only its print counts are kept, merged into one shared entry per month | Kept (history is never purged) |
 | Unsent print counts | Browser `localStorage` `fmc.<tag>.prints.v1` | Device only; counts per day | Until reported; at most 7 days |
 | Language choice | Browser `localStorage` `fmc.lang.v1` and cookie `fmc_lang` (not HttpOnly; only a language code) | Device; the server accepts only `en` and `ar` (codes of an earlier version, `ar-AE` and `ar-EG`, are read as `ar`) | One year (cookie); until changed |
-| Emails in transit | Apps Script → Gmail → recipient | TLS; contents: codes or short notices only, never cheque data | Gmail "Sent" folder of the relay account |
+| Emails in transit | Apps Script → Gmail → recipient | TLS; contents: codes or short notices, and for a Scheduled cheque record its reminders (beneficiary, amount, date, number), sent only to the account's own address | Gmail "Sent" folder of the relay account |
 | Server keys | Vercel environment variables (Production) | Vercel encryption at rest; never in the repository | Until rotated |
 
 No file name contains an email, a name or a template name. IP addresses are
@@ -311,6 +337,9 @@ also shown to that user.
 | A14 | **Admin workspace without step-up.** Using "My cheques" needs only a live admin session, not a fresh authenticator code. | Accepted. It is the admin's own data, like a user's templates; the session itself is 4 h with a 30-minute idle limit, and every user-facing or support action keeps its step-up. |
 | A15 | **A counted print is a completed print dialog.** Browsers fire `afterprint` when the dialog closes, also when it is cancelled, and no web API tells the two apart. Prints from the browser menu (Ctrl+P) are not counted. | Accepted and stated on the Analytics page. |
 | A16 | **Analytics are approximate and can be inflated a little.** Counts buffered in an instance that is recycled before a flush are lost; reports during a flush gap or above 70 % of the budget wait for a later flush; one account can add at most about 50 prints a day. | Accepted. Labelled "approx." in the console; the cap bounds inflation and the top users table makes it visible. |
+| A17 | **Reminder emails carry cheque details and stay in the relay's Sent folder.** The beneficiary, amount, date and number of a Scheduled cheque are in the email to the account's address and in the Gmail "Sent" folder of the relay account. | Accepted and stated in the privacy texts. Only records the user saved and marked Scheduled get reminders; moving the record on (Cashed, Cancelled) stops them. |
+| A19 | **Own email sender set by someone else.** Someone holding a live session of an account and its current password can set up an own sender with a web app they control (and edit the script to send elsewhere). Codes for that account would then go to them. A user whose own sender breaks (deleted script, revoked authorisation, quota) receives no codes and cannot sign in until it is reset. | Accepted. A session alone is not enough (the secret needs the current password, and wrong passwords count towards the lockout); activation sends a `sender_changed` notice to the registered address through the default sender, and the notices of a password change or a lockout always go through the default sender too, so the holder learns of it; activation is audited, the admin list tags accounts with an own sender, and the admin can reset it with a fresh authenticator code (DEPLOYMENT troubleshooting). There is deliberately no fallback, so the user always knows which mailbox sends their codes. |
+| A18 | **A failed reminder index write after scheduling.** The record is saved first; if the index write then fails, that cheque gets no reminders until it is scheduled again. | Accepted. Logged as `cheque_due_failed`; the index write is a single small conditional write and is retried with the store's usual retries. |
 
 ---
 

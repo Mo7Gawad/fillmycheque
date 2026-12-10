@@ -11,7 +11,7 @@ import { createApp } from '../server/app.js';
 import { createClock } from '../server/clock.js';
 import { KEY_VARS, loadConfig } from '../server/config.js';
 import { createLogger } from '../server/log.js';
-import { createConsoleRelay } from '../server/mail/console-relay.js';
+import { createConsoleOwnRelays, createConsoleRelay } from '../server/mail/console-relay.js';
 import { createFileStore } from '../server/storage/file-store.js';
 import { createMemoryStore } from '../server/storage/memory-store.js';
 
@@ -230,7 +230,10 @@ export async function startDevServer(options = {}) {
   const log = createLogger({ silent: Boolean(options.quiet) });
   const store = useFileStore ? createFileStore({ root: path.join(DATA_DIR, 'blob') }) : createMemoryStore({ clock });
   const mail = createConsoleRelay({ silent: Boolean(options.quiet) });
-  const app = createApp({ config, store, clock, mail, log });
+  // Users' own email senders are not called either: their emails are
+  // printed as [dev mail own] lines.
+  const ownMail = createConsoleOwnRelays({ silent: Boolean(options.quiet) });
+  const app = createApp({ config, store, clock, mail, log, userRelayFactory: ownMail.factory });
   const vercel = loadVercelJson();
 
   const server = http.createServer(async (req, res) => {

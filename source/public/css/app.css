@@ -1419,3 +1419,177 @@ tr.changed .pos-name::after,
     flex: 0 0 auto;
   }
 }
+
+/* ---------- Cheque records (#cheques) ---------- */
+.cheques-intro {
+  margin: 4px 0 10px;
+}
+
+.cheque-filters {
+  margin: 4px 0 8px;
+}
+
+.cheque-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+
+.cheque-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.cheque-item:first-child {
+  border-top: 0;
+}
+
+.cheque-item__main {
+  flex: 1 1 280px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cheque-item__main p {
+  margin: 0 0 4px;
+}
+
+.cheque-item__head {
+  font-weight: 600;
+}
+
+.cheque-item__amount {
+  font-size: 15px;
+}
+
+.cheque-item__status .badge {
+  white-space: normal;
+}
+
+.cheque-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.cheque-item[data-status="cancelled"] .cheque-item__amount {
+  text-decoration: line-through;
+}
+
+.cheque-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-inline-size: 100%;
+}
+
+/* The question after a print */
+.record-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0 12px;
+  margin-block: 8px;
+}
+
+.record-privacy {
+  margin-block: 4px 0;
+}
+
+@media (max-width: 639.98px) {
+  .cheque-item__actions {
+    inline-size: 100%;
+  }
+
+  .cheque-item__actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ---------- Email sender panel (lib/mail-sender.js) ---------- */
+
+.sender__summary {
+  margin-block: 0 0.25rem;
+  font-weight: 600;
+}
+
+.sender__status .pf-actions {
+  margin-block-start: 0.75rem;
+}
+
+.sender__failed {
+  margin-block: 0.75rem;
+}
+
+.sender__wizard {
+  margin-block-start: 1rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.sender__progress {
+  margin-block: 0;
+}
+
+.sender__bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.4rem;
+  margin-block: 0.25rem 0.75rem;
+}
+
+.sender__step-title {
+  margin-block: 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.sender__facts {
+  padding-inline-start: 1.25rem;
+}
+
+.sender__code {
+  inline-size: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  margin-block: 0.5rem;
+}
+
+.sender__secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.sender__secret-row .input {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  font-family: var(--font-mono);
+}
+
+.sender__once {
+  font-weight: 600;
+}
+
+.sender__verify {
+  margin-block: 1rem;
+}
+
+.sender__nav {
+  margin-block-start: 1rem;
+}
+
+.sender__cancel {
+  margin-inline-start: auto;
+}
+
+.sender__email {
+  overflow-wrap: anywhere;
+}
+
+.tag-own-mail {
+  white-space: nowrap;
+}

@@ -13,7 +13,7 @@ import { createBlobStore } from './storage/blob-store.js';
  * Wires the production dependencies from process.env. With an invalid
  * configuration the app built from these answers 503 not_configured.
  * @param {Record<string, string|undefined>} [env]
- * @returns {{ config: object, store: object|null, clock: object, mail: object|null, log: object }}
+ * @returns {{ config: object, store: object|null, clock: object, mail: object|null, userRelayFactory?: Function, log: object }}
  */
 export function buildProductionDeps(env = process.env) {
   const config = loadConfig(env, { dev: false });
@@ -24,6 +24,8 @@ export function buildProductionDeps(env = process.env) {
     store: createBlobStore({ token: env.BLOB_READ_WRITE_TOKEN || undefined }),
     clock,
     mail: createRelayClient({ url: config.mailRelayUrl, secret: config.mailRelaySecret, clock }),
+    // Users' own senders: URLs typed by users, so redirects are checked (SPEC 10.5).
+    userRelayFactory: (url, secret) => createRelayClient({ url, secret, clock, redirect: 'google' }),
     log
   };
 }

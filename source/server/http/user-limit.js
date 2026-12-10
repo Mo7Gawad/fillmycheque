@@ -23,6 +23,12 @@ export const DEFAULT_USER_LIMITS = Object.freeze({
   reports: Object.freeze([
     Object.freeze({ windowMs: 60 * MINUTE, limit: LIMITS.printReportsPerHour }),
     Object.freeze({ windowMs: DAY, limit: LIMITS.printReportsPerDay })
+  ]),
+  // Set-up steps of the own email sender (SPEC 9.12): each one may call the
+  // account's own Apps Script web app.
+  sender: Object.freeze([
+    Object.freeze({ windowMs: 60 * MINUTE, limit: LIMITS.senderStepsPerHour }),
+    Object.freeze({ windowMs: DAY, limit: LIMITS.senderStepsPerDay })
   ])
 });
 

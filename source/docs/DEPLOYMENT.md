@@ -218,6 +218,44 @@ below. The relay keeps sending English for anything not yet translated.
 stays the same, so nothing changes in Vercel. Do not use "New deployment"
 for updates: that creates a new URL.
 
+**Cheque record reminders (update needed once).** The cheque records
+feature adds two email templates, `cheque_due_soon` and
+`cheque_due_tomorrow`. A relay running an older `Code.gs` refuses them
+(`bad_template`): the daily job counts each as a failed reminder and tries
+again on the next run, and every other email keeps working. To turn the
+reminders on, paste the current `apps-script/Code.gs` and
+`apps-script/MailText.gs` into the Apps Script project and deploy a new
+version of the same deployment, as above. No Script Property or Vercel
+variable changes.
+
+**Own email sender (update needed once).** Users (and the admin) can now
+send their codes and notices from their own Google account (profile →
+Email sender). `Code.gs` gained two lines at the top,
+`var FIXED_TO = null; var FIXED_APP_URL = null;`, and the `sender_test`
+template; `MailText.gs` gained its Arabic text. Paste the current
+`apps-script/Code.gs` and `apps-script/MailText.gs` into the default relay's
+Apps Script project and deploy a **new version of the same deployment**, as
+above. Leave both values `null` in the default relay: it must keep sending
+to any address. No Script Property or Vercel variable changes. The script
+users copy is generated from these two files by
+`node scripts/build-user-relay.js` (run it after any change to `Code.gs` or
+`MailText.gs`; `--check` only compares, and the tests fail when it is out of
+date). It is part of the deployed code, so users always copy the current
+version; a user's script made before a template was added answers
+`bad_template` for it, and the user fixes it by repeating the guide.
+
+**Sender notice and last reminder (update needed once).** `Code.gs` gained
+the `sender_changed` template (the notice sent through the default relay
+when an account turns on its own sender) and the last cheque reminder
+(`cheque_due_tomorrow`) no longer repeats the funds line and says it is the
+last reminder (`mail.cheque.whyLast`). Paste the current
+`apps-script/Code.gs` and `apps-script/MailText.gs` into the default relay's
+project and deploy a **new version of the same deployment**, as above.
+Until then the old relay refuses `sender_changed` (`bad_template`); the
+activation still succeeds and the server only logs `sender_notice_failed`.
+Users' own scripts need no update for this (they never send
+`sender_changed`).
+
 **Quota.** A normal Gmail account can send about 100 emails per day through
 Apps Script (Google Workspace accounts more). The relay keeps the last 10 of
 the day for security notices (password changed, account locked, email
@@ -366,7 +404,10 @@ limits keep working either way.
    most once a day), deletes access requests older than 30 days, previous
    template versions past their 30-day revert window, stale codes and audit
    entries older than 400 days, and rebuilds the admin user list if it has
-   drifted.
+   drifted. It also sends the cheque reminder emails (10, 3 and 1 day
+   before the date of each Scheduled cheque record, UAE days; at most 25 a
+   run, the rest the next day). A day with no reminder due makes no
+   storage write for them.
 4. You can run it at once with **Run** next to the job. On Hobby, the run
    time within the hour is not guaranteed.
 5. A run that stops early because of the 10-second time limit answers
@@ -484,6 +525,18 @@ spaces); `APP_URL` is set; the script was authorised (step 5.7); the daily
 quota is not used up (admin usage meter). In Apps Script, **Executions**
 shows each call and any error. The Vercel logs show `mail_unavailable` with
 a short reason (`network`, `http`, `bad_reply`, `auth`, `quota`, ...).
+
+**A user with their own email sender gets no codes (`503 own_mail_failed`
+at sign-in).** Their web app is broken (script deleted, authorisation
+revoked, its daily quota used, or the deployment no longer "Anyone"). The
+default sender is not used as a fallback. In the admin console open
+**Users**, find the user (tagged **Own email**), choose **Email sender** and
+**Switch back to the default sender** (needs a fresh authenticator code).
+The next code goes through the default sender; the user can set up their
+own sender again from the profile. The panel shows the last failure reason
+noted (at most once a day); the Vercel logs show `own_mail_failed` with the
+same short reason. If the admin's own sender breaks, the daily summary and
+workspace reminders stop: switch it back on the admin profile.
 
 **The admin authenticator code is always refused.** The phone's clock is
 probably off. Codes are accepted only within about 30 seconds of the server

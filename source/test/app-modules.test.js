@@ -100,13 +100,30 @@ describe('photo sizing', () => {
   });
 });
 
-describe('cheque content never leaves the device', () => {
+describe('cheque content stays on the device unless saved as a record', () => {
   const files = readdirSync(APP_JS).filter((f) => f.endsWith('.js'));
 
-  it('API calls in the app code never send the date, beneficiary, amount or wording', () => {
+  it('only the record dialog sends cheque details, and only after "Save record"', () => {
+    const code = readFileSync(path.join(APP_JS, 'record-prompt.js'), 'utf8');
+    const writes = [...code.matchAll(/\bapi\(\s*'(POST|PUT|PATCH|DELETE)'[^;]*;/g)].map((m) => m[0]);
+    assert.deepEqual(writes, ["api('POST', paths.cheques(), body);"]);
+    // The POST is reached only from the dialog's submit (the "Save record" button).
+    assert.match(code, /async onSubmit\(ui\)[\s\S]*await saveRecord\(built\.body\)/);
+    assert.equal((code.match(/saveRecord\(/g) || []).length, 2, 'defined once and called once');
+    // No other file creates records.
+    for (const file of files.filter((f) => f !== 'record-prompt.js')) {
+      assert.doesNotMatch(readFileSync(path.join(APP_JS, file), 'utf8'), /api\(\s*'POST',\s*paths\.cheques/, file);
+    }
+  });
+
+  it('other API calls in the app code never send the date, beneficiary, amount or wording', () => {
     let calls = 0;
     for (const file of files) {
       const code = readFileSync(path.join(APP_JS, file), 'utf8');
+      if (file === 'record-prompt.js') {
+        assert.doesNotMatch(code, /\bfetch\(|XMLHttpRequest|sendBeacon|WebSocket/, file);
+        continue;
+      }
       for (const m of code.matchAll(/\bapi\(\s*'(POST|PUT|PATCH|DELETE)'[^;]*;/g)) {
         calls++;
         assert.doesNotMatch(m[0], /payee|amount|inputs|wordsEdit|lastInput|customWords|\.value/i, file + ': ' + m[0]);

@@ -24,7 +24,10 @@ export function entryFromUser(user, extra = {}) {
     note: user.requestNote || '',
     createdAt: user.createdAt || null,
     lastSigninAt: user.lastSigninAt || null,
-    perms: { editPositions: user.perms ? user.perms.editPositions !== false : true, photo: Boolean(user.perms && user.perms.photo) }
+    perms: { editPositions: user.perms ? user.perms.editPositions !== false : true, photo: Boolean(user.perms && user.perms.photo) },
+    // 'own' when the user's own email sender is active, so the admin list
+    // can show it without reading user files.
+    sender: user.mail && user.mail.mode === 'own' ? 'own' : 'default'
   };
   if (Number.isInteger(extra.templates)) entry.templates = extra.templates;
   return entry;
@@ -45,7 +48,8 @@ function cleanEntry(entry) {
     createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : null,
     lastSigninAt: typeof entry.lastSigninAt === 'string' ? entry.lastSigninAt : null,
     templates: Number.isInteger(entry.templates) && entry.templates >= 0 ? entry.templates : 0,
-    perms: { editPositions: perms.editPositions !== false, photo: perms.photo === true }
+    perms: { editPositions: perms.editPositions !== false, photo: perms.photo === true },
+    ...(entry.sender === 'own' ? { sender: 'own' } : {})
   };
 }
 

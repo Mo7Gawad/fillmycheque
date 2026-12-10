@@ -4,15 +4,20 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { chequeDateText, daysUntil, groupAmount, reminderStage, uaeDay } from '../../public/js/shared/cheques.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { envelopeKeyId } from '../crypto/envelope.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { isId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
+import { deliverToAdmin, deliverToUser } from '../mail/deliver.js';
 import { mailLang } from '../mail/lang.js';
+import { MailUnavailableError } from '../mail/relay-client.js';
 import * as adminAccount from '../repo/admin-account.js';
 import { sweepMonth } from '../repo/analytics.js';
 import * as audit from '../repo/audit.js';
+import * as chequeDue from '../repo/cheque-due.js';
+import * as cheques from '../repo/cheques.js';
 import * as directory from '../repo/directory.js';
 import * as emailIndex from '../repo/email-index.js';
 import { claimDigestDay, getCronState, releaseDigestDay, updateCronState } from '../repo/meta.js';
@@ -42,7 +47,7 @@ export const TIME_BUDGET_MS = 8000;
 const USER_RE = /^users\/([A-Za-z0-9_-]{22})\.enc$/;
 const OTP_RE = /^otp\/([A-Za-z0-9_-]{22})\.enc$/;
 const PREV_RE = /^templates\/([A-Za-z0-9_-]{22})\/([A-Za-z0-9_-]{22})\.prev\.enc$/;
-const OWNER_RE = /^(?:templates|photos)\/([A-Za-z0-9_-]{22})\/[A-Za-z0-9_.-]+$|^activity\/([A-Za-z0-9_-]{22})\.enc$/;
+const OWNER_RE = /^(?:templates|photos)\/([A-Za-z0-9_-]{22})\/[A-Za-z0-9_.-]+$|^(?:activity|cheques)\/([A-Za-z0-9_-]{22})\.enc$/;
 
 // The secret is compared through an HMAC under a per-instance key, so the
 // comparison takes the same time whatever the length of the presented value.
@@ -92,9 +97,12 @@ class StepSkippedError extends Error {
  * @param {() => number} [nowMs]
  */
 function makeBudget(budgetMs, nowMs = () => performance.now()) {
-  const end = nowMs() + budgetMs;
+  const start = nowMs();
+  const end = start + budgetMs;
   return {
     left: () => nowMs() < end,
+    /** Time used since the run started. */
+    used: () => nowMs() - start,
     check() {
       if (nowMs() >= end) throw new OutOfTimeError();
     }
@@ -131,11 +139,11 @@ async function deleteIfUnchanged(ctx, pathname, etag) {
   }
 }
 
-/** The admin's language for the digest; English when it cannot be read. */
-async function adminLang(ctx) {
+/** The admin record for the digest (language and sender); null when it cannot be read. */
+async function adminForDigest(ctx) {
   try {
     const found = await adminAccount.get(ctx);
-    return found ? found.account.lang : null;
+    return found ? found.account : null;
   } catch {
     return null;
   }
@@ -161,8 +169,10 @@ async function sendDigest(ctx, dir, now) {
   }).length;
   const count = Math.min(pending.length, 1000);
   try {
-    await ctx.mail.send('admin_digest', ctx.config.adminEmail, { count, newCount: Math.min(newCount, count) },
-      mailLang(ctx, await adminLang(ctx)));
+    const account = await adminForDigest(ctx);
+    // Through the admin's own sender when it is active (no fallback).
+    await deliverToAdmin(ctx, 'admin_digest', { count, newCount: Math.min(newCount, count) },
+      mailLang(ctx, account ? account.lang : null), account ? { account } : {});
   } catch (err) {
     // Give the day back so the next run tries again.
     try {
@@ -182,6 +192,198 @@ async function sendDigest(ctx, dir, now) {
     ctx.log.warn('audit_write_failed', { error: errName(err) });
   }
   return true;
+}
+
+/**
+ * Reads, for one owner, who receives its reminders and its records.
+ * Returns `{ drop: true }` when the owner no longer exists, `{ skip: true }`
+ * when it cannot get emails now (a blocked user), else the recipient.
+ */
+async function reminderOwner(ctx, owner, kind) {
+  if (kind === 'w') {
+    const found = await adminAccount.get(ctx);
+    if (!found || found.account.workspaceId !== owner) return { drop: true };
+    if (!adminAccount.isActive(found.account)) return { skip: true };
+    const items = await cheques.list(ctx, owner);
+    return { kind, user: null, account: found.account, lang: mailLang(ctx, found.account.lang), items };
+  }
+  const found = await getUser(ctx, owner);
+  if (!found) return { drop: true };
+  if (found.user.status !== 'active') return { skip: true };
+  const items = await cheques.list(ctx, owner);
+  return { kind, user: found.user, lang: mailLang(ctx, found.user.lang), items };
+}
+
+/** The email of one reminder: the template and its data. */
+function reminderMail(record, stage, today, kind) {
+  const data = {
+    chequeDate: chequeDateText(record.chequeDate),
+    beneficiary: record.beneficiary,
+    amount: groupAmount(record.amount),
+    chequeNo: record.chequeNo,
+    place: kind === 'w' ? 'ws' : 'app'
+  };
+  if (stage === 1) return { template: 'cheque_due_tomorrow', data };
+  return { template: 'cheque_due_soon', data: { days: daysUntil(record.chequeDate, today), ...data } };
+}
+
+/**
+ * Chooses the reminders of one run, in turns across the owners: each
+ * owner's oldest cheque first, then each owner's second, and so on, so no
+ * single account can fill every place while others wait (an account alone
+ * still gets every place). Returned oldest cheque date first.
+ * @param {{ e: { o: string, d: string }, stage: number }[]} due sorted by cheque date
+ * @param {number} max places in the run
+ * @returns {{ e: object, stage: number }[]}
+ */
+export function pickReminders(due, max) {
+  const byOwner = new Map();
+  for (const item of due) {
+    if (!byOwner.has(item.e.o)) byOwner.set(item.e.o, []);
+    byOwner.get(item.e.o).push(item);
+  }
+  const queues = [...byOwner.values()];
+  const picks = [];
+  for (let round = 0; picks.length < max && picks.length < due.length; round++) {
+    for (const queue of queues) {
+      if (picks.length >= max) break;
+      if (round < queue.length) picks.push(queue[round]);
+    }
+  }
+  return picks.sort((a, b) => (a.e.d < b.e.d ? -1 : a.e.d > b.e.d ? 1 : 0));
+}
+
+/** True when the owner's own sender failed within the last day. */
+function ownerFailing(owner, now) {
+  const record = owner.kind === 'w' ? owner.account : owner.user;
+  const own = record && record.mail && record.mail.mode === 'own' ? record.mail.own : null;
+  const at = own && own.failedAt ? Date.parse(own.failedAt) : NaN;
+  return Number.isFinite(at) && at <= now && now - at < LIMITS.senderFailNoteEvery;
+}
+
+/**
+ * Step 'reminders' (SPEC 11): reminder emails for cheques marked Scheduled,
+ * 10, 3 and 1 day before the cheque date (UAE days). Reads only the due
+ * index on a day with nothing due (no write). Otherwise, oldest cheque date
+ * first and at most LIMITS.remindersPerRun emails, taken in turns across the
+ * owners (pickReminders): reads each owner and its
+ * records once (in batches), drops entries whose owner or record is gone
+ * or whose date has come, marks the stage of records that are no longer
+ * Scheduled as handled without an email, claims the reminders with one write, sends them, and gives back
+ * the ones that failed or were not tried with one more write. After the
+ * default sender says its daily quota is used, no more default sends are
+ * tried in this run. No new batch starts after LIMITS.reminderStepBudgetMs
+ * of the run. Each reminder stage is sent at most once per record.
+ */
+async function sendReminders(ctx, run, now) {
+  const out = run.reminders;
+  const today = uaeDay(now);
+  const { items } = await chequeDue.read(ctx);
+  const expired = items.filter((e) => !(daysUntil(e.d, today) > 0));
+  const due = items
+    .map((e) => ({ e, stage: reminderStage(e.d, today) }))
+    .filter(({ e, stage }) => stage !== null && (e.s === null || stage < e.s))
+    .sort((a, b) => (a.e.d < b.e.d ? -1 : a.e.d > b.e.d ? 1 : 0));
+  const drop = new Set(expired.map(chequeDue.entryKey));
+  if (!due.length) {
+    if (drop.size) await chequeDue.claim(ctx, [], { today, drop });
+    out.dropped += drop.size;
+    return;
+  }
+  const picks = pickReminders(due, LIMITS.remindersPerRun);
+  out.carried += due.length - picks.length;
+  const stepOk = () => run.budget.left() && run.budget.used() < LIMITS.reminderStepBudgetMs;
+
+  // Owners and their records, a few in parallel.
+  const owners = new Map();
+  for (const { e } of picks) if (!owners.has(e.o)) owners.set(e.o, e.k);
+  const ownerList = [...owners];
+  const found = new Map();
+  for (let i = 0; i < ownerList.length; i += LIMITS.reminderBatch) {
+    if (!stepOk()) break;
+    const batch = ownerList.slice(i, i + LIMITS.reminderBatch);
+    const results = await Promise.all(batch.map(([o, k]) => reminderOwner(ctx, o, k)));
+    batch.forEach(([o], j) => found.set(o, results[j]));
+  }
+  const confirmed = [];
+  const handled = [];
+  for (const pick of picks) {
+    const owner = found.get(pick.e.o);
+    if (!owner || owner.skip) {
+      // Not read in time, or cannot get emails now: tried again later.
+      out.carried += 1;
+      continue;
+    }
+    if (owner.drop) {
+      drop.add(chequeDue.entryKey(pick.e));
+      continue;
+    }
+    const record = owner.items.find((r) => r.id === pick.e.r);
+    if (!record) {
+      drop.add(chequeDue.entryKey(pick.e));
+      continue;
+    }
+    // Moved back to Printed, cashed or cancelled: no email, but the stage
+    // is marked as handled in the same write, so the entry stops taking a
+    // place in the next runs until its next stage (and a cheque scheduled
+    // again never gets a stage twice).
+    if (record.status !== 'scheduled') {
+      handled.push(pick);
+      continue;
+    }
+    confirmed.push({ ...pick, owner, record });
+  }
+  // Owners whose own sender failed lately are tried last, so they do not
+  // take the places of the others when time or the quota runs out.
+  confirmed.sort((a, b) => Number(ownerFailing(a.owner, now)) - Number(ownerFailing(b.owner, now)));
+  // A deleted owner's other entries go too.
+  for (const e of items) {
+    const owner = found.get(e.o);
+    if (owner && owner.drop) drop.add(chequeDue.entryKey(e));
+  }
+
+  const toClaim = [...confirmed, ...handled].map((c) => ({ o: c.e.o, r: c.e.r, stage: c.stage }));
+  const claimed = toClaim.length || drop.size
+    ? await chequeDue.claim(ctx, toClaim, { today, drop })
+    : [];
+  out.dropped += drop.size;
+  out.skipped += handled.length;
+  const claimedKeys = new Set(claimed.map(chequeDue.entryKey));
+  const toSend = confirmed.filter((c) => claimedKeys.has(chequeDue.entryKey(c.e)));
+
+  const giveBack = [];
+  let quotaUsed = false;
+  for (let i = 0; i < toSend.length; i += LIMITS.reminderBatch) {
+    const batch = toSend.slice(i, i + LIMITS.reminderBatch);
+    if (!stepOk() || quotaUsed) {
+      giveBack.push(...batch);
+      out.carried += batch.length;
+      continue;
+    }
+    const results = await Promise.allSettled(batch.map((c) => {
+      const { template, data } = reminderMail(c.record, c.stage, today, c.owner.kind);
+      const opts = { timeoutMs: LIMITS.reminderSendTimeoutMs };
+      return c.owner.kind === 'w'
+        ? deliverToAdmin(ctx, template, data, c.owner.lang, { ...opts, account: c.owner.account })
+        : deliverToUser(ctx, c.owner.user, template, data, c.owner.lang, opts);
+    }));
+    results.forEach((r, j) => {
+      if (r.status === 'fulfilled') {
+        out.sent += 1;
+        return;
+      }
+      out.failed += 1;
+      giveBack.push(batch[j]);
+      const err = r.reason;
+      // The default sender's daily quota is used: stop for today.
+      if (err instanceof MailUnavailableError && err.reason === 'quota' && err.own !== true) quotaUsed = true;
+      ctx.log.warn('cron_reminder_failed', { error: err instanceof MailUnavailableError ? err.reason : errName(err) });
+    });
+  }
+  if (giveBack.length) {
+    const byKey = new Map(claimed.map((c) => [chequeDue.entryKey(c), c]));
+    await chequeDue.release(ctx, giveBack.map((c) => byKey.get(chequeDue.entryKey(c.e))));
+  }
 }
 
 /**
@@ -278,7 +480,7 @@ async function purgeOrphans(ctx, run) {
   }
   run.userIds = new Set(users);
   const byUser = new Map();
-  for (const prefix of ['templates/', 'photos/', 'activity/']) {
+  for (const prefix of ['templates/', 'photos/', 'activity/', 'cheques/']) {
     for (const pathname of await listNames(ctx, run, prefix)) {
       const m = OWNER_RE.exec(pathname);
       const owner = m ? m[1] || m[2] : null;
@@ -332,7 +534,7 @@ async function sweepStats(ctx, run, now) {
 
 /** Every prefix that holds stored objects, for the re-seal step. */
 export const STORED_PREFIXES = Object.freeze([
-  'users/', 'emails/', 'otp/', 'templates/', 'photos/', 'activity/', 'audit/', 'admin/', 'meta/'
+  'users/', 'emails/', 'otp/', 'templates/', 'photos/', 'activity/', 'cheques/', 'audit/', 'admin/', 'meta/'
 ]);
 /** At most this many objects are re-sealed per run (write budget). */
 export const RESEAL_PER_RUN = 300;
@@ -425,7 +627,8 @@ async function reconcileDirectory(ctx, run) {
  *   (real time, not the app clock); `elapsedMs` is for tests
  * @returns {Promise<{ ok: boolean, partial: boolean, digest: boolean,
  *   purged: { pending: number, prev: number, otp: number, audit: number },
- *   reconciled: { added: number, removed: number } }>}
+ *   reconciled: { added: number, removed: number },
+ *   reminders: { sent: number, failed: number, carried: number, dropped: number, skipped: number } }>}
  */
 export async function runDaily(ctx, options = {}) {
   const now = ctx.clock.now();
@@ -433,7 +636,8 @@ export async function runDaily(ctx, options = {}) {
   const run = {
     budget: makeBudget(options.budgetMs === undefined ? TIME_BUDGET_MS : options.budgetMs, options.elapsedMs),
     purged: { pending: 0, prev: 0, otp: 0, audit: 0, orphans: 0 },
-    reconciled: { added: 0, removed: 0 }
+    reconciled: { added: 0, removed: 0 },
+    reminders: { sent: 0, failed: 0, carried: 0, dropped: 0, skipped: 0 }
   };
   const skipped = [];
   let digest = false;
@@ -464,8 +668,9 @@ export async function runDaily(ctx, options = {}) {
     await step('digest', async () => {
       digest = await sendDigest(ctx, dir, now);
     });
-    await step('pending', () => purgePending(ctx, run, dir, now));
   }
+  await step('reminders', () => sendReminders(ctx, run, now));
+  if (dir) await step('pending', () => purgePending(ctx, run, dir, now));
   await step('prev', () => purgePrevious(ctx, run, now));
   await step('otp', () => purgeCodes(ctx, run, now));
   await step('audit', () => purgeAudit(ctx, run, now));
@@ -502,7 +707,7 @@ export async function runDaily(ctx, options = {}) {
     }
   }
   ctx.log.info('cron_done', { count: total, error: failed.length ? failed.join(',') : undefined });
-  const out = { ok: failed.length === 0 && !partial, partial, digest, purged, reconciled };
+  const out = { ok: failed.length === 0 && !partial, partial, digest, purged, reconciled, reminders: run.reminders };
   // Only while a previous data key is configured.
   if (reseal) out.reseal = reseal;
   return out;

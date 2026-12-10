@@ -15,6 +15,7 @@ import * as adminAccount from '../repo/admin-account.js';
 import { countEvent } from '../repo/analytics.js';
 import * as directory from '../repo/directory.js';
 import * as emailIndex from '../repo/email-index.js';
+import { defaultMail } from '../repo/mail-sender.js';
 import { otpPath } from '../repo/otp.js';
 import { deleteUserData } from '../repo/user-data.js';
 import { buildUser, getUser, updateUser, userPath } from '../repo/users.js';
@@ -244,7 +245,8 @@ async function changeEmail(ctx) {
       // A change made meanwhile (another tab) wins; this one would leave
       // the email index pointing at the wrong address.
       if (u.email !== oldEmail) throw new HttpError(409, 'conflict');
-      return { ...u, email: newEmail, sessionVersion: u.sessionVersion + 1, sessions: [] };
+      // The user's own sender sends only to the old address: back to the default.
+      return { ...u, email: newEmail, sessionVersion: u.sessionVersion + 1, sessions: [], mail: defaultMail() };
     });
   } catch (err) {
     await emailIndex.release(ctx, newEmail, user.id);
@@ -264,6 +266,12 @@ async function changeEmail(ctx) {
     action: 'user.email_changed', userId: user.id, userEmail: newEmail,
     detail: 'Previous address ' + oldEmail + '; signed out everywhere'
   });
+  if (user.mail && user.mail.mode === 'own') {
+    await auditQuietly(ctx, {
+      action: 'user.mail_sender_off', userId: user.id, userEmail: newEmail,
+      detail: 'Email address changed; back to the default sender'
+    });
+  }
   return { ok: true };
 }
 

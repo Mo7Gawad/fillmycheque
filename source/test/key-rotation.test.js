@@ -6,10 +6,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { envelopeKeyId } from '../server/crypto/envelope.js';
-import { RESEAL_PER_RUN, runDaily } from '../server/routes/cron.js';
+import { DUE_PATH } from '../server/repo/cheque-due.js';
+import { RESEAL_PER_RUN, STORED_PREFIXES, runDaily } from '../server/routes/cron.js';
 import { createMemoryStore } from '../server/storage/memory-store.js';
 import { fakeKey, makeApp } from './helpers/app.js';
-import { addUser, signIn } from './helpers/auth.js';
+import { addUser, api, signIn } from './helpers/auth.js';
 import { createViaApi } from './helpers/templates.js';
 
 const K1 = fakeKey(1);
@@ -36,6 +37,10 @@ describe('DATA_KEY rotation', () => {
     await addUser(first.ctx, { email: 'layla@example.net' });
     const jar = await signIn(first, 'layla@example.net');
     await createViaApi({ ...first, jar }, 'Home');
+    const rec = await api(first.app, 'POST', '/api/cheques', { chequeDate: '2026-12-24', beneficiary: 'Layla Noor', amount: '20' }, jar);
+    assert.equal(rec.status, 201);
+    await api(first.app, 'PATCH', '/api/cheques/' + rec.json.item.id, { rev: 1, status: 'scheduled' }, jar);
+    assert.ok(store.dump().has(DUE_PATH));
 
     // Rotate to k2 with k1 kept for reading; the daily job re-seals.
     const second = appWith(store, { DATA_KEY: K2, DATA_KEY_ID: 'k2', DATA_KEY_PREVIOUS: 'k1:' + K1 });
@@ -46,6 +51,8 @@ describe('DATA_KEY rotation', () => {
     assert.ok(out.reseal.resealed > 0);
     assert.equal(out.reseal.keys.k1 || 0, 0);
     assert.deepEqual(Object.keys(kidsOf(store)), ['k2']);
+    assert.ok(STORED_PREFIXES.includes('cheques/'));
+    assert.equal((await second.ctx.secureStore.getJson(DUE_PATH)).value.items.length, 1);
     out = await runDaily(second.ctx);
     assert.equal(out.reseal.resealed, 0);
 

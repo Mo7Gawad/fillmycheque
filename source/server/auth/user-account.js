@@ -6,6 +6,7 @@
 import { newId } from '../crypto/ids.js';
 import { pickedLang, requestLang } from '../http/cookies.js';
 import { HttpError } from '../http/respond.js';
+import { deliverToUser } from '../mail/deliver.js';
 import { mailLang } from '../mail/lang.js';
 import { MailUnavailableError } from '../mail/relay-client.js';
 import { countEvent, markActive } from '../repo/analytics.js';
@@ -51,7 +52,7 @@ export async function recordUserFailure(ctx, from, now) {
       return { ...user, lock: outcome.lock };
     }, { from });
     if (!saved) return { blocked: null, retryAfter: 0 };
-    if (outcome.warn) await sendQuietly(ctx, 'account_locked', saved.user.email, {}, mailLang(ctx, saved.user.lang));
+    if (outcome.warn) await sendQuietlyToUser(ctx, saved.user, 'account_locked', {}, mailLang(ctx, saved.user.lang));
   }
   const state = checkLock(outcome.lock, now);
   countEvent(ctx, 'sf');
@@ -72,6 +73,27 @@ export async function recordUserFailure(ctx, from, now) {
 export async function sendQuietly(ctx, template, to, data, lang) {
   try {
     await ctx.mail.send(template, to, data, lang);
+    return true;
+  } catch (err) {
+    ctx.log.warn('mail_not_sent', { error: err instanceof MailUnavailableError ? err.reason : 'error' });
+    return false;
+  }
+}
+
+/**
+ * Sends an email to a user whose failure must not fail the request,
+ * through the sender the user's account uses (server/mail/deliver.js).
+ * Failures are logged without any user data.
+ * @param {object} ctx
+ * @param {object} user the user record
+ * @param {string} template
+ * @param {object} data
+ * @param {string} [lang]
+ * @returns {Promise<boolean>} true when the sender accepted it
+ */
+export async function sendQuietlyToUser(ctx, user, template, data, lang) {
+  try {
+    await deliverToUser(ctx, user, template, data, lang);
     return true;
   } catch (err) {
     ctx.log.warn('mail_not_sent', { error: err instanceof MailUnavailableError ? err.reason : 'error' });

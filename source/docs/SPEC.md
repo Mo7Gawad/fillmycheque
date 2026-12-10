@@ -36,6 +36,37 @@ the admin `analytics.js`, `analytics-model.js` and `charts.js` (section 2),
 the `reports` limiter group (8.3.1), the monthly `stats` step of the daily
 job (11), the `fmc.<tag>.prints.v1` key (12.4) and controls S30 and S31.
 
+Revision 1.4 (cheque records): after a real print the page asks whether to
+keep a record of the cheque. Only a record the user confirms is sent; it is
+stored encrypted in the account (`cheques/<ownerId>.enc`, 6.3.11), moves
+through Printed, Scheduled, Cashed by beneficiary and Cancelled (with one
+step back to correct a mis-click), and is deleted with the account. While a
+cheque is Scheduled, the daily job sends reminder emails 10, 3 and 1 day
+before its date (UAE days), found through a due index that holds ids and
+dates only (`meta/cheque-due.enc`, 6.3.12). New: principle 1 rewritten, the
+paths in 6.2, the routes in 9.11, the templates `cheque_due_soon` and
+`cheque_due_tomorrow` (10.3), the `reminders` step (11), the `#cheques` view,
+`cheques.js` and `record-prompt.js` (12.2, 12.3), `shared/cheques.js`,
+`repo/cheques.js`, `repo/cheque-due.js`, `routes/cheques.js` and
+`mail/deliver.js` (section 2), and control S32.
+
+Revision 1.5 (own email sender): a user, and the admin, can have their codes
+and notices sent by an Apps Script web app in their own Google account
+instead of the default sender (the owner's Gmail relay). A step-by-step
+guide in the profile (and, for a user, in the admin console under the user)
+serves a copy of the relay script fixed to the account's address, creates a
+per-account secret shown once, takes the web app URL and activates the
+sender only after a test code sent through it is typed back. There is no
+fallback: while the own sender is active its failures fail the send
+(`503 own_mail_failed`), and the user or the admin switches back to the
+default sender. New: the `mail` field (6.3.1, 6.3.10), `sender` in the
+directory (6.3.2), the `sender` limiter group (8.3.1), the routes in 9.12,
+the `sender_test` template (10.3), the user's own relay (10.5), the panel
+and the `#sender` console view (12.2, 12.3), `mail/user-mail.js`,
+`mail/user-relay-source.js`, `repo/mail-sender.js`, `routes/mail-sender.js`
+and `scripts/build-user-relay.js` (section 2), and control S33. No new
+environment variable (section 4).
+
 Contents
 
 1. Scope and principles
@@ -66,8 +97,13 @@ calibration template. It currently supports the Emirates NBD cheque layout
 
 Principles that drive every decision below:
 
-* **Cheque content never leaves the device.** Date, beneficiary, amount and
-  the amount in words are never sent to the server, not even with a template.
+* **Cheque content stays on the device unless the user saves a record.**
+  The live form (date, beneficiary, amount and the amount in words) stays on
+  the device while the user types and prints, and is never sent with a
+  template. Only a cheque the user chooses to save as a record after a real
+  print is sent; it is stored encrypted in the user's account (6.3.11), the
+  reminder emails of a Scheduled record carry its beneficiary, amount, date
+  and number (10.3), and records are deleted with the account.
 * **The server decides everything that matters.** The browser is never
   trusted for authentication, authorisation or ownership checks.
 * **Zero running cost.** Vercel Hobby, Vercel Blob (private store), and a
@@ -138,22 +174,27 @@ source/
     repo/                 users.js, email-index.js, directory.js, otp.js,
                           templates.js, photos.js, audit.js, activity.js,
                           admin-account.js, meta.js, code-quota.js, user-data.js,
-                          analytics.js (event counts, anonymising removed accounts)
+                          analytics.js (event counts, anonymising removed accounts),
+                          cheques.js (cheque records), cheque-due.js (reminder due index),
+                          mail-sender.js (own email sender state, pure)
     auth/                 sessions.js, user-guard.js, admin-guard.js,
                           lockout.js, otp-limits.js, device.js, flows.js,
                           timing.js, user-account.js, admin-factors.js
     mail/                 relay-client.js, console-relay.js, templates.js,
-                          lang.js (which language an email goes out in)
+                          lang.js (which language an email goes out in),
+                          deliver.js (sends to an account holder through their sender),
+                          user-mail.js (own sender client and script filling),
+                          user-relay-source.js (generated user relay script)
     routes/               auth.js, me.js, templates.js, admin-auth.js,
                           admin-profile.js, admin-users.js, admin-support.js,
                           admin-audit.js, admin-workspace.js, admin-analytics.js,
-                          prints.js, cron.js, health.js
+                          prints.js, cheques.js, mail-sender.js, cron.js, health.js
   public/
     index.html            user sign-in (step 1 + step 2)
     request.html          request access
     setup.html            set up password (after approval or invite)
     reset.html            forgot password
-    app.html              main app (#templates, #profile views); also served at
+    app.html              main app (#templates, #cheques, #profile views); also served at
                           /admin/workspace as the admin's own workspace
     admin.html            admin sign-in and console (#users, #support, #analytics, #audit, #profile;
                           "My cheques" links to /admin/workspace)
@@ -166,11 +207,13 @@ source/
                           i18n.js (dictionary lookup and page binding),
                           lang-switch.js (language switcher), detail-text.js
                           (stored English details shown in the page language),
-                          number-field.js (number fields with Western digits)
+                          number-field.js (number fields with Western digits),
+                          mail-sender.js (own email sender panel and guide)
     js/i18n/              en.js (source text), ar.js
     js/shared/            password-policy.js, common-passwords.js, limits.js,
                           langs.js (language list, browser match, plural rules,
-                          earlier codes read as ar)
+                          earlier codes read as ar), cheques.js (record statuses,
+                          steps, UAE days and reminder stages)
                           (imported by both browser and server)
     js/pages/             signin.js, request.js, setup.js, reset.js,
                           admin-setup.js
@@ -178,10 +221,11 @@ source/
                           (amount in Arabic words), positions.js,
                           templates.js, photos.js, photo-db.js, profile.js,
                           banners.js, offline.js, endpoints.js, workspace.js,
-                          print-report.js
+                          print-report.js, cheques.js (#cheques records page),
+                          record-prompt.js (the record question after a print)
     js/admin/             main.js, signin.js, users.js, support.js, audit.js,
                           profile.js, stepup.js, meters.js, analytics.js,
-                          analytics-model.js, charts.js
+                          analytics-model.js, charts.js, sender.js (#sender/<id> view)
     vendor/               qrcode.js (MIT, licence header kept; upstream SHA-256 recorded in the header and checked by a test)
     assets/               cheque-enbd.jpg (sanitised standard cheque image), icons
   apps-script/
@@ -193,6 +237,7 @@ source/
     dev-seed.js           creates or approves local test accounts (file store only)
     check.js              syntax check of every JavaScript file (npm run check)
     build-mail-text.js    writes apps-script/MailText.gs from the dictionaries (--check compares)
+    build-user-relay.js   writes server/mail/user-relay-source.js from Code.gs and MailText.gs (--check compares)
   test/                   node:test suites + helpers/
   docs/                   SPEC.md, PLAN.md, DEPLOYMENT.md, SECURITY.md
 ```
@@ -228,7 +273,8 @@ Clean URLs: `cleanUrls: true`, `trailingSlash: false`, plus the rewrites
 | Blob writes (advanced ops) | about 2,000 / month | writes only when state changes; unknown emails cause no write; counters written only on failures |
 | Blob reads | about 10,000 / month | one read per authenticated request for the session check; template list served from one index file |
 | Analytics | inside the Blob budgets above | counters ride the usage meter's flushes (no write of their own); a print report flushes at most once a minute and 6 times an hour per instance, and not above 70 % of the month's writes; the analytics page writes nothing and reads the directory plus one file per month (closed months cached an hour) |
-| Gmail (consumer) | about 100 emails / day | code sent only after a correct password; per-account limits; relay keeps a reserve of 10 for security notices and the admin digest |
+| Gmail (consumer) | about 100 emails / day | code sent only after a correct password; per-account limits; relay keeps a reserve of 10 for security notices and the admin digest; cheque reminders are not priority emails and at most 25 are sent per daily run (the rest wait for the next run) |
+| Cheque records | inside the Blob budgets above | saving a record is 1 write, scheduling a future cheque 2 (record and due index, the index only the first time), other changes 1; a day of the daily job with no reminder due writes nothing, a day with reminders 1 write plus 1 more only when a send failed |
 
 When Blob reports the store is suspended or over quota
 (`BlobStoreSuspendedError`, or 403/429 from the store), write routes answer
@@ -473,6 +519,8 @@ contains an email, a name or a template name.
 | `templates/<userId>/<tplId>.prev.enc` | previous version after an admin overwrite | admin overwrite; deleted on revert or after 30 days |
 | `photos/<userId>/<tplId>.enc` | opt-in photo | photo upload / replace |
 | `activity/<userId>.enc` | admin actions on this user (last 100) | each admin action on the user |
+| `cheques/<ownerId>.enc` | the owner's cheque records (6.3.11); `<ownerId>` is a user id or the admin's `workspaceId` | record saved, status, number or note changed, record deleted; deleted with the account |
+| `meta/cheque-due.enc` | reminder due index (6.3.12): ids and dates only | a record becomes Scheduled with a future date (first time only); the daily job's claim and release; account deletion |
 | `audit/<inv>_<act>_<subject>_<rand>.enc` | one audit event | each admin action, admin sign-in, lock events |
 | `admin/account.enc` | admin record | setup, sign-in, TOTP use, profile changes |
 | `meta/usage-<yyyy-mm>.enc` | `{ "writes": n, "reads": n, "accounts": { "u:<userId>": n, "admin": n, "ws": n }, "days": { "<dd>": { counters } }, "people": { "u:<userId>" \| "admin" \| "x:merged": { "r", "t", "a", "n": { "<dd>": n } } }, "updatedAt": iso }`; never purged | see 6.1 and 9.10 |
@@ -510,9 +558,31 @@ on read and dropped on write.
             "dayFails": 0, "dayStart": null, "lockedUntil": null, "warnedAt": null },
   "lastSigninAt": null,
   "activitySeenAt": null,
-  "lang": "en | ar | null"
+  "lang": "en | ar | null",
+  "mail": {
+    "mode": "default | own",
+    "own": { "url": "https://script.google.com/macros/s/<id>/exec", "secret": "<43 chars>",
+             "since": "...", "by": "user | admin", "failedAt": null, "failReason": null } | null,
+    "setup": { "id": "<22>", "secret": "<43 chars> | null", "secretAt": "...", "url": null,
+               "test": { "mac": "hex", "expiresAt": "...", "tries": 0 } | null,
+               "tests": [ "..." ], "startedAt": "..." } | null
+  }
 }
 ```
+
+`mail` names the sender of the account's emails (9.12). Default
+`{ "mode": "default", "own": null, "setup": null }`; anything malformed reads
+as the default sender. `setup` is a separate slot, so a new set-up never
+breaks a working `own` sender; a correct test code moves `setup` to `own`
+and sets `mode: "own"`. The secret (`randomBytes(32)` in base64url) is
+returned once by the route that creates it and never again. The test code
+is stored as `HMAC(OTP_KEY, "sender|" + ownerKey + "|" + setup.id + "|" + code)`
+(ownerKey: the user id, or `admin`), valid 10 minutes with 5 tries; `tests`
+keeps the send times of the last 24 hours (at most 5 tests a day).
+`failedAt`/`failReason` note a failure of the own sender at most once a day
+(only while the lockout write budget allows, 8.1) and are cleared by the
+next send that works. An admin email change resets `mail` to the default in
+the same write (the script sends only to the old address).
 
 `lang` is the language of the person's emails (12.5); null means English.
 It is set when the admin invites (the language the admin picks) and inside
@@ -532,8 +602,12 @@ device is signed out). The profile shows the newest 5 as "Recent sign-ins".
 ```json
 { "v": 1, "users": [ { "id": "...", "email": "...", "name": "...", "status": "pending",
   "note": "...", "createdAt": "...", "lastSigninAt": null, "templates": 0,
-  "perms": { "editPositions": true, "photo": false } } ] }
+  "perms": { "editPositions": true, "photo": false }, "sender": "own" } ] }
 ```
+
+`sender: "own"` is present only while the user's own email sender is
+active (written on activation and reset), so the admin list can show an
+"Own email" tag without reading user files.
 
 A cache of the user records for the admin list and the pending cap. The user
 file is the source of truth; the daily cron rebuilds the directory from
@@ -665,8 +739,13 @@ Action codes (`<act>` in the file name in brackets):
             "dayFails": 0, "dayStart": null, "lockedUntil": null },
   "createdAt": "...",
   "workspaceId": "<22-char id> | null",
-  "lang": "en | ar | null" }
+  "lang": "en | ar | null",
+  "mail": { "mode": "default | own", "own": null, "setup": null } }
 ```
+
+`mail` has the same shape and rules as in 6.3.1 (ownerKey `admin`); the
+admin's own sender sends the daily summary and the reminders of the
+workspace records, to `ADMIN_EMAIL`.
 
 `lang` is the console language, used for the admin's own emails (the daily
 summary); it is kept in the sign-in write and changed with
@@ -686,6 +765,59 @@ removing the user ends it for every copy of the cookie.
 
 `totpPending` holds `{ "secret", "createdAt" }` while the authenticator is being
 replaced; it becomes `totp` only after a correct code.
+
+#### 6.3.11 Cheque records (`cheques/<ownerId>.enc`)
+
+```json
+{ "v": 1, "items": [ {
+  "id": "<22>", "rev": 1,
+  "status": "printed | scheduled | cashed | cancelled",
+  "prev": "printed | scheduled | null",
+  "chequeDate": "2026-12-24",
+  "beneficiary": "Layla Noor",
+  "amount": "1500.50",
+  "words": "One Thousand Five Hundred Dirhams and Fifty Fils Only",
+  "wordsLang": "en | ar",
+  "templateName": "Home - Epson",
+  "chequeNo": "000123",
+  "note": "",
+  "createdAt": "...", "updatedAt": "...",
+  "statusAt": { "printed": "...", "scheduled": null, "cashed": null, "cancelled": null }
+} ] }
+```
+
+One file per owner (a user, or the admin's workspace), so the list is one
+read and each change one conditional write (`updateJson`, `ifMatch`). At
+most `LIMITS.chequeRecordsMax` (300) records and
+`LIMITS.chequeScheduledMax` (100) Scheduled at once. `prev` is the status a
+record was cancelled from (the target of its step back). The date,
+beneficiary, amount and words are what was printed and never change; only
+`chequeNo` (0-20 letters, digits and dashes) and `note` (0-140 characters)
+can be edited. Values pass the same plain-text checks as names (`CONTROL_RE`,
+no lone surrogates or mark runs); `beneficiary` 1-200 characters, `words`
+0-300, `chequeDate` from two years before to five years after the UAE day of
+the request. The reminder state is not kept here (see 6.3.12), so a sent
+reminder costs no write in this file.
+
+#### 6.3.12 Reminder due index (`meta/cheque-due.enc`)
+
+```json
+{ "v": 1, "items": [ { "o": "<ownerId>", "k": "u | w", "r": "<recordId>", "d": "2026-12-24", "s": null } ] }
+```
+
+One file for the whole service, read once a day by the daily job, so it
+never reads every account. It holds no cheque details: `o` owner, `k` who
+gets the emails (`u` the user, `w` the admin's workspace, sent to
+`ADMIN_EMAIL`), `r` record id, `d` cheque date, `s` the last reminder stage
+handled (10, 3, 1) or null. An entry is added when a record becomes
+Scheduled with a date after today (UAE), and kept as it is (with `s`) when
+the record is scheduled again, so a reminder is never sent twice for the
+same record. Removal is lazy: leaving Scheduled, cancelling or deleting a
+record does not write the index; the daily job drops entries whose date has
+come, whose record is gone or whose owner no longer exists, and an index
+write for an owner also drops that owner's entries of deleted records.
+Account deletion removes the owner's entries (one write, only when there
+are any).
 
 ---
 
@@ -895,7 +1027,10 @@ cause at most `floor(blobWriteLimit × contentWriteBudgetShare / min(MAX_USERS,
 LIMITS.contentShareAccounts))` writes a month (280 with the defaults); past
 that, the budget-gated routes answer `429 {"error":"rate_limited","retryAfter","scope":"month"}`
 with `retryAfter` set to the start of the next month (the per-minute and
-per-day limits answer without `scope`). So one account can never pause
+per-day limits answer without `scope`). The set-up steps of the own email
+sender (9.12) also use the `sender` group: `LIMITS.senderStepsPerHour` (10)
+an hour and `LIMITS.senderStepsPerDay` (30) a day per account, since each
+may call the account's own web app. So one account can never pause
 saving for everyone. Successful answers of the budget-gated routes carry
 `X-Write-Allowance: <used>/<allowance>` and `GET /me` returns
 `saveAllowance: { used, limit, retryAfter }`, so the page can warn before
@@ -922,6 +1057,12 @@ limiter account, `ws`, with the same monthly allowance as one user (280
 with the defaults) and the user `writes` and `reads` limits. Workspace
 writes never use the admin's support share, nor the other way round, and
 the content stop at 70 % applies to them as to every user.
+
+Cheque records (9.11) are content writes: saving, changing and deleting a
+record use the `writes` limits and the content budget, and their storage
+writes (the record file, and the due index the first time a record is
+scheduled) are charged to the account's monthly allowance, or to `ws` for
+the admin's workspace. Reading the list uses the `reads` limits.
 
 Print reports (9.9) have their own group, `reports`, per account:
 `LIMITS.printReportsPerHour` (6) and `LIMITS.printReportsPerDay` (10)
@@ -951,6 +1092,8 @@ every storage read is counted in the usage meter (`blobReadsApprox`).
 | Admin support note | 0-200 characters |
 | Email | 3-254 characters, simple syntax check, lower-cased |
 | Gmail reserve | relay refuses non-priority templates when fewer than 10 sends remain today |
+| Cheque records | 300 per account, 100 Scheduled at once; beneficiary 1-200, words 0-300, number 0-20 (`[A-Za-z0-9-]`), note 0-140 characters |
+| Reminder emails | at most 25 per daily run, 5 sent in parallel, 4 s relay timeout each |
 
 ---
 
@@ -999,7 +1142,7 @@ never reveal code limits or mail failures; the page offers "send a new code".
 
 | Method | Path | Auth | Body | Success |
 | --- | --- | --- | --- | --- |
-| GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, lang, saveAllowance: { used, limit, retryAfter } | null }` (`lang`: stored language or null; `id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
+| GET | `/api/me` | user | - | `{ id, email, name, perms, passwordChangedAt, sessions: [{ device, at, current }], activityUnread, lang, mailSender: { mode, failedAt }, saveAllowance: { used, limit, retryAfter } | null }` (`lang`: stored language or null; `id` is the opaque account id; the page uses it only to keep device data of different accounts apart, see 12.4) |
 | PATCH | `/api/me` | user | `{ name }`, `{ lang }` or both | `{ ok, name }` (+ `lang` when sent); `lang` must be `en` or `ar` (`400 invalid_input`, field `lang`; `ar-AE` and `ar-EG` from a page of an earlier version are taken as `ar`); nothing is written when both are unchanged |
 | PUT | `/api/me/permissions` | user | `{ editPositions: bool, photo: bool }` | `{ ok, perms }` |
 | POST | `/api/me/password/start` | user | `{ currentPassword, newPassword }` | `{ ok, masked, expiresIn, resendIn }` + flow `pwchange` |
@@ -1225,6 +1368,76 @@ job (11) catches entries another instance flushed after a deletion. The
 admin's workspace never appears in `people` (its prints are under `admin`).
 Usage files are never purged: the history is kept.
 
+### 9.11 Cheque records (`server/routes/cheques.js`)
+
+| Method | Path | Auth | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/api/cheques` | user | - | `{ items, limits: { max, scheduledMax } }`, sorted by `chequeDate`, then `createdAt` |
+| POST | `/api/cheques` | user | `{ chequeDate, beneficiary, amount, words?, wordsLang?, templateName?, chequeNo?, note? }` | `201 { item }` (status `printed`) |
+| PATCH | `/api/cheques/:id` | user | `{ rev, status?, chequeNo?, note? }` | `{ item }`; `{ item, reminders: false }` when the record became Scheduled but the due index could not be written after two tries (the page asks the user to move it back and schedule it again) |
+| DELETE | `/api/cheques/:id` | user | - | `{ ok: true }` |
+| (same four) | `/api/admin/workspace/cheques[/:id]` | adminWorkspace | as above | as above |
+
+Every route works only on the records of `ctx.auth.owner` (the user, or the
+admin's workspace), so another owner's id answers 404. Writes use the
+`writes` limits and the content budget (8.3.1); reads the `reads` limits.
+Unknown fields answer `400 invalid_input` with the field; the amount is
+normalised to two decimals (`"1,500.5"` becomes `"1500.50"`, more than zero,
+at most 999,999,999,999.99). Statuses: `printed` -> `scheduled` ->
+`cashed`, `cancelled` from `printed` or `scheduled`, and exactly one step
+back (`cashed` -> `scheduled`, `scheduled` -> `printed`, `cancelled` -> the
+status it was cancelled from); anything else answers `400 invalid_input`
+with `field: "status"`. The same status again writes nothing. `rev` must be
+the record's current revision, otherwise `409 { error: "conflict", current }`
+with the current record. `409 record_limit` / `409 scheduled_limit` (with
+`max`) past the limits of 6.3.11. When a record becomes Scheduled with a
+date after today (UAE), the due index (6.3.12) gets its entry; if that write
+fails after the record was saved, `cheque_due_failed` is logged and the
+answer is still the saved record (scheduling it again adds the entry). No
+audit or activity entries: records are the owner's own data.
+
+### 9.12 Own email sender (`server/routes/mail-sender.js`)
+
+The same seven routes exist for three kinds of account. `<base>` is
+`/api/me/mail-sender` (auth `user`), `/api/admin/users/:id/mail-sender`
+(reads `admin`, changes `adminFresh`; active users only, `409 invalid_state`
+otherwise; unknown ids and the admin workspace id answer 404) and
+`/api/admin/me/mail-sender` (reads `admin`, changes `adminFresh`; recipient
+`ADMIN_EMAIL`).
+
+| Method | Path | Limits | Body | Success |
+| --- | --- | --- | --- | --- |
+| GET | `<base>` | reads | - | `{ mode, own: { since, by, urlHint, failedAt, failReason } \| null, setup: { step: "url" \| "test" \| "verify", secretAt, urlHint, testExpiresAt, testsLeft } \| null, email }`; `urlHint` is the first 6 and last 4 characters of the web app id; never a secret or a full URL |
+| GET | `<base>/script` | reads | - | `{ code, email }`: the user relay (10.5) filled for this account |
+| POST | `<base>/secret` | writes + sender, content | `{ password }` on `/api/me/mail-sender` (the current password: a session alone cannot move the account's codes; a wrong one is `401 bad_password` and counts towards the lockout, `400 invalid_input` field `password` when missing); `{}` on the admin routes (fresh authenticator code) | `{ secret }` (shown once; starts a new set-up slot, keeps the test count of the last 24 hours) |
+| POST | `<base>/url` | writes + sender, content | `{ url }` | `{ ok }`; `400 invalid_input` field `url` unless `validRelayUrl` (10.5); `409 setup_incomplete` without a secret |
+| POST | `<base>/test` | writes + sender, content | `{}` | `{ ok, expiresIn }` after `sender_test` was sent through the set-up's web app; `409 setup_incomplete`; `429 too_many_tests { retryAfter }`; `502 { error: "sender_test_failed", reason }` with `reason` in `auth`, `not_configured`, `bad_recipient`, `bad_reply`, `http`, `network`, `redirect`, `quota`, `refused` |
+| POST | `<base>/verify` | writes + sender, content | `{ code }` | `{ ok, mode: "own" }`, and `sender_changed` is sent to the account's address through the **default** sender (best effort); `401 bad_code { triesLeft }`; `410 code_expired` / `code_cancelled` |
+| POST | `<base>/reset` | writes (never content-gated) | `{ scope: "all" \| "setup" }` | `{ ok, mode }`: `all` switches back to the default sender, `setup` drops only the set-up in progress |
+
+Activation and switching back are audited (`user.mail_sender_on` /
+`user.mail_sender_off`, actor user or admin; `admin.mail_sender_on` /
+`admin.mail_sender_off` for the admin's own sender); when the admin changes
+a user's sender the user also gets an activity item (`sender.admin_on`,
+`sender.admin_off`). Secret and URL changes are not audited (no value is
+ever logged).
+
+Delivery (`server/mail/deliver.js`): while `mode` is `own`, these emails go
+only through the account's own sender: `signin_code`, `reset_code`,
+`pwchange_code`, `support_change`, `account_deleted`, `cheque_due_soon`,
+`cheque_due_tomorrow`, `sender_test`, and for the admin `admin_digest`.
+`setup_code`, `approved`, `invited` and `email_changed` always use the
+default sender, and so do the security notices `password_changed`,
+`account_locked` and `sender_changed`, so a sender that is not the holder's
+cannot hide a credential change, a lockout or its own activation. **No fallback**: a failure of
+the own sender fails the send with `OwnMailError`, which the API answers as
+`503 { error: "own_mail_failed" }` (sign-in, password change, and a resend
+in those flows). The sign-in can only reach it after a correct password, so
+it reveals nothing that `503 mail_unavailable` does not; `setup/start`,
+`reset/start` and a resend in a setup or reset flow keep their neutral
+answers (a failed send is logged and answered like an unknown address). Own sends call the user's relay directly and are not
+counted in the analytics email counters (those describe the default relay).
+
 ---
 
 ## 10. Email relay protocol (Google Apps Script)
@@ -1293,7 +1506,7 @@ times out after 8 seconds, and returns `{ ok, remaining }` or throws
 6. Quota: `MailApp.getRemainingDailyQuota()`; for non-priority templates,
    refuse with `{ ok: false, error: "quota" }` when 10 or fewer remain.
    Priority templates: `account_locked`, `password_changed`, `admin_digest`,
-   `email_changed`, `account_deleted`.
+   `email_changed`, `account_deleted`, `sender_changed`.
 7. Send with `MailApp.sendEmail({ to, subject, body, htmlBody, name: "fillmycheque" })`.
    Links are built by the script from the `APP_URL` Script Property, never
    taken from the request.
@@ -1316,6 +1529,17 @@ times out after 8 seconds, and returns `{ ok, remaining }` or throws
 | `email_changed` | - | sent to the old and the new address |
 | `account_deleted` | - | confirmation of deletion |
 | `admin_digest` | `count`, `newCount` | daily summary of pending requests, link `APP_URL/admin` |
+| `cheque_due_soon` | `days` (2-10), `chequeDate` (`DD-MM-YYYY`), `beneficiary` (plain text, 1-200), `amount` (`1,500.50`), `chequeNo` (`[A-Za-z0-9-]{0,20}`, may be empty), `place` (`app` or `ws`) | reminder that a Scheduled cheque is dated in `days` days: the details, "make sure sufficient funds are available", link `APP_URL/app#cheques` or `APP_URL/admin/workspace#cheques` |
+| `cheque_due_tomorrow` | the same without `days` | the cheque is dated tomorrow and may be presented from tomorrow; make sure the funds are available today (no separate funds line); same link; says it is the last reminder for this cheque |
+| `sender_test` | `code` | test code of a user's own email sender (9.12), valid 10 minutes; sent only through that sender; not a priority email |
+| `sender_changed` | - | an own email sender now sends the account's codes and notices; "If this wasn't you, reply to let the admin know"; always sent by the default sender; priority |
+
+The two reminder templates are not priority emails (the reserve of 10 stays
+for security notices). A relay with an older `Code.gs` answers
+`bad_template` for them; the daily job counts that as a failed send and
+tries again on the next run, and nothing else is affected. After updating
+`Code.gs` and `MailText.gs`, the relay is deployed as a new version of the
+same deployment (DEPLOYMENT.md), so its URL does not change.
 
 Every email ends with: "fillmycheque · Copyright (c) 2026 Mohamed Abdelgawwad".
 
@@ -1335,6 +1559,36 @@ English HTML and text are byte for byte what they were. Without
 `APP_ORIGIN`). The web app is deployed as "Execute as: Me", "Who has access:
 Anyone"; the HMAC is what protects it.
 
+### 10.5 The user's own relay
+
+A user's own sender runs the same `Code.gs` and `MailText.gs`, so the
+protocol (10.1), the checks (10.2), the HMAC and the templates are the
+same. `Code.gs` starts with `var FIXED_TO = null; var FIXED_APP_URL = null;`
+(both null in the default relay). `scripts/build-user-relay.js` (with
+`--check`) writes `server/mail/user-relay-source.js`, a module holding a
+short header, `Code.gs` with the two globals replaced by `__FIXED_TO__` and
+`__FIXED_APP_URL__`, and `MailText.gs`. `GET <base>/script` fills them with
+`JSON.stringify` of the account's address and `APP_ORIGIN` after checking
+both again (no white space or `</`, `<` escaped). With `FIXED_TO` set the
+script refuses any other recipient (`bad_recipient`, compared in lower
+case); `FIXED_APP_URL` replaces the `APP_URL` property. The only Script
+Property the user sets is `RELAY_SECRET`, the secret of 9.12.
+
+URL rule (`validRelayUrl`, no SSRF): only
+`https://script.google.com/macros/s/<id>/exec` or the Google Workspace form
+`https://script.google.com/a/macros/<domain>/s/<id>/exec`, id of 20-200
+characters `[A-Za-z0-9_-]`, at most `LIMITS.senderUrlMax` (300) characters,
+no query, fragment, port or credentials. The client of an own relay
+(`createRelayClient({ redirect: 'google' })`) posts with `redirect: manual`;
+it follows only a 302 or 303 whose `Location` is `https:` on exactly
+`script.googleusercontent.com` (no port or credentials), with one `GET` that
+again follows nothing; any other redirect fails with `redirect`. Replies are
+read up to 8 KB; an HTML reply (the Google sign-in page of a deployment not
+open to "Anyone") fails with `bad_reply`. The default relay keeps
+`redirect: follow` (its URL is the server's configuration). Tests and the
+dev server inject a stand-in relay (`userRelayFactory`, printed as
+`[dev mail own]`), never a network call.
+
 ---
 
 ## 11. Daily cron job
@@ -1351,6 +1605,34 @@ others):
    overlapping runs send one email, and nothing is sent if the state cannot
    be read; a digest that could not be sent gives the claim back and is tried
    again on the next run. Only the two counts are sent.
+1a. **Reminders** (cheque records, 6.3.11 and 6.3.12): on the UAE day of
+   the run (`today`), a record's reminder stage is 10 (10 to 4 days before
+   its date), 3 (3 or 2 days before), 1 (the day before) or none; a
+   reminder is due when the stage is lower than the last one handled (`s`).
+   A cheque scheduled late gets only the stage that applies that day (for
+   example "in 5 days"), never a burst of earlier ones; a stage missed
+   because a run failed is sent on the next run only while it still
+   applies. Steps: read the index (1 read; nothing due and nothing expired
+   means no write, the normal day); take the due entries, oldest cheque date
+   first, at most `LIMITS.remindersPerRun` (25), taken in turns across the
+   owners (each owner's oldest, then each owner's second, ...) so one
+   account cannot fill the run; read each owner (a user
+   must be `active`, a workspace entry must match the admin's `workspaceId`)
+   and its records file, 5 owners at a time; drop entries whose owner or
+   record is gone or whose date has come; for a record that is no longer
+   Scheduled, mark the stage as handled without an email in the same claim
+   (so it does not take a place every day; scheduled again, it gets the
+   later stages); owners whose own sender failed within the last day are
+   sent last; claim the reminders with one conditional write (`s` set before sending,
+   so two runs never send the same one); send `cheque_due_soon` (with the
+   days left) or, at stage 1, `cheque_due_tomorrow` through `deliver.js`
+   (`deliverToUser`, or `deliverToAdmin` for the workspace) in the
+   recipient's stored language, 5 at a time with a 4 s relay timeout; stop
+   the default sender's sends for the run once it answers `quota`; no new
+   batch after 5 s of the run; give back failed and unsent claims with one
+   more write so the next run tries again. Output
+   `reminders: { sent, failed, carried, dropped, skipped }` (`skipped`:
+   stages handled without an email).
 2. **Purge pending**: delete access requests older than 30 days (user file,
    email index, directory entry): pending users, and users blocked before
    they were ever approved.
@@ -1360,8 +1642,8 @@ others):
    expired and whose `sends` are older than 24 hours.
 5. **Purge audit**: delete audit files older than 400 days (the `<inv>`
    prefix gives the time without reading).
-6. **Purge orphans**: files under `templates/<id>/`, `photos/<id>/` and
-   `activity/<id>.enc` whose `users/<id>.enc` does not exist (content a
+6. **Purge orphans**: files under `templates/<id>/`, `photos/<id>/`,
+   `activity/<id>.enc` and `cheques/<id>.enc` whose `users/<id>.enc` does not exist (content a
    request wrote while the account was being deleted). The user is read
    again before deleting. The admin's `workspaceId` (9.8) is never an
    orphan: the admin record is read after the listing (the id is written
@@ -1416,10 +1698,10 @@ web font is loaded (12.5).
 | `/request` | `request.html` | request access and the identical confirmation | 11.5 |
 | `/setup` | `setup.html` | email → code → password, then signed in | 11.6 |
 | `/reset` | `reset.html` | email → code → new password → done | 11.7 |
-| `/app` | `app.html` | main app; `#templates` list; `#profile` profile and settings | 11.8-11.11, 11.17 |
-| `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#analytics`, `#audit`, `#profile` | 11.4, 11.12-11.15, 11.17 |
+| `/app` | `app.html` | main app; `#templates` list; `#cheques` cheque records; `#profile` profile and settings | 11.8-11.11, 11.17 |
+| `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#analytics`, `#audit`, `#profile`, `#sender/<id>` (email sender of one user) | 11.4, 11.12-11.15, 11.17 |
 | `/admin/setup` | `admin-setup.html` | one-time authenticator setup with QR and recovery codes | 11.16 |
-| `/admin/workspace` | `app.html` (rewrite) | the admin's own workspace (9.8): the main app with the admin's templates and photos, under the admin sign-in | - |
+| `/admin/workspace` | `app.html` (rewrite) | the admin's own workspace (9.8): the main app with the admin's templates, photos and cheque records, under the admin sign-in | - |
 
 Rules for all page code:
 
@@ -1507,10 +1789,45 @@ Rules for all page code:
   no photo the standard image `assets/cheque-enbd.jpg` is used at
   `SCAN_DX/SCAN_DY`, 188.1 × 94.7 mm, exactly as V1. Photos never print.
 * `profile.js`, `banners.js`, `offline.js`, `main.js` (wires everything,
-  hash views `#templates` and `#profile`; no `#profile` on the workspace page).
+  hash views `#templates`, `#cheques` and `#profile`; no `#profile` on the
+  workspace page).
+* `lib/mail-sender.js`: `createMailSenderPanel({ root, base, owner })`, the
+  "Email sender" card used on the profile (`/api/me/mail-sender`), in the
+  admin console under a user (`#sender/<id>`, `admin/sender.js`, changes
+  behind the authenticator step-up) and on the admin profile
+  (`/api/admin/me/mail-sender`). It shows which sender is in use (with the
+  last noted failure and its fixed help text), "Switch back to the default
+  sender" with a confirmation, and a six-step guide: 1 open
+  script.google.com in a new tab (`noopener noreferrer`), 2 create a
+  project, 3 copy the script (a read-only box and a copy button), 4 create
+  the secret and set it as the `RELAY_SECRET` Script Property (shown once),
+  5 deploy as a web app ("Execute as: Me", "Who has access: Anyone",
+  authorise), 6 paste the URL, send a test code and type it back. A set-up
+  in progress resumes at the step the server reports. DOM built with `h()`
+  and `textContent`; every string in `en.js` and `ar.js`.
+* `record-prompt.js`: `createRecordPrompt` is armed by the Print button only
+  (`arm(snapshot)` with the form values just before `window.print()`; Test
+  print disarms it, Ctrl+P never arms it); on the next `afterprint` within
+  30 minutes, while signed in and online, it opens "Save a record of this
+  cheque?" (`lib/form-dialog.js`): did the cheque print correctly, the
+  date, beneficiary and amount prefilled and editable, an optional cheque
+  number and note, "Save record" and "Not now". Only "Save record" sends
+  anything (`POST` to the records route of the page); a failure keeps the
+  dialog open with the reason and "Try again". The amount in words is the
+  printed one, or worded again when the amount was corrected.
+* `cheques.js` (loaded with `import()` when `#cheques` is first opened):
+  the records list, one read per visit. Filters with counts (All, Printed,
+  Scheduled, Cashed, Cancelled); upcoming cheques first by date, then past
+  ones; each card shows the date, beneficiary (`bdi`, `dir="auto"`), amount
+  (`AED 1,500.50`), template, number, note and the status with its icon and
+  words (○ Printed, ℹ Scheduled, ✓ Cashed by beneficiary, ✕ Cancelled), the
+  reminder days still to come for a Scheduled cheque, and the actions: the
+  next step, Cancel cheque (confirm), "Undo: back to <status>", Edit number
+  or note, Delete record (confirm). A `409` shows the current record with a
+  message; `429` and `503` follow the allowance and paused notices.
 * `endpoints.js`: the API paths of the page (`me`, `templates(id, sub)`,
-  `logout`, `home`), the user's own routes or, on `/admin/workspace`, the
-  admin workspace routes (9.8), and `prints` (9.9). `workspace.js`: the
+  `cheques(id)`, `logout`, `home`), the user's own routes or, on
+  `/admin/workspace`, the admin workspace routes (9.8), and `prints` (9.9). `workspace.js`: the
   workspace banner, console link and admin session timer (12.2), loaded
   only on that page.
 * `print-report.js`: counts completed print dialogs started by Print and
@@ -1538,7 +1855,7 @@ under 600 px; charts scroll sideways on phones).
 
 | Key | Where | Content |
 | --- | --- | --- |
-| `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1) |
+| `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1; a saved record is sent only from the record dialog and is not stored on the device) |
 | `fmc.printToggles.v1` | localStorage | Print the date / beneficiary / amount ticks |
 | `fmc.customWords.v1` | localStorage | edited amount in words for the current amount and language (`{ amount, text, lang }`; no `lang` means English) |
 | `fmc.<tag>.activeTemplate.v1` | localStorage | id of the template in use |
@@ -1770,6 +2087,8 @@ where it is implemented.
 | S29 | Admin workspace isolated: own owner id with no user file, directory or email entry (not a user, not under `MAX_USERS`); only the admin session reaches it (all admin session checks, `Origin` on writes); user sessions never reach it and it is never a support target; own `ws` write allowance; never removed by the orphan sweep | admin-guard, admin-workspace, admin-support, cron |
 | S30 | Analytics hold counts only (prints, activity days, sign-in and request counts), never cheque contents; per-account entries are anonymised when the account is removed or deleted, totals kept; the analytics route is admin only and writes nothing | stats, analytics, admin-analytics, user-data, cron |
 | S31 | Print reports bounded: same-origin, session-bound, `reports` limiter (6 an hour, 10 a day), strict body (`days` of at most 7 recent days, counts 0-20), at most 50 prints per account and day stored, immediate flushes at most 2 a day per account and charged to its monthly allowance, stopped at 70 % of the write budget; workspace reports never extend the admin idle time | prints, usage, user-limit, admin-guard |
+| S33 | Own email sender: only Apps Script web app URLs, manual redirects limited to `script.googleusercontent.com`, 8 KB replies (no SSRF); the served script sends only to the account's address (`FIXED_TO`); per-account random secret stored encrypted in the account record, shown once, never logged; same HMAC protocol as the default relay; activation only after a test code sent through the new sender is typed back (10 min, 5 tries, 5 tests a day, `sender` limiter, content budget); no fallback once active; switching back always possible for the user and, with a fresh authenticator code, for the admin; an email change resets it; changes audited and shown to the user when the admin made them; nothing stored outside the account record | mail-sender (repo, routes), user-mail, relay-client, deliver, Code.gs, admin-users |
+| S32 | Cheque records: sent only after the user confirms "Save record" after a real print; stored encrypted (path-bound envelope) in one file per owner and reachable only by that owner (user or admin workspace, 404 otherwise); strict input checks; content writes with the per-account allowance; no audit or activity copies; the due index holds ids and dates only; records and index entries deleted with the account and swept as orphans; reminders only for Scheduled records, each stage at most once (claimed before sending), at most 25 non-priority emails per run so the relay's reserve stays for security notices | cheques (shared, repo, routes), cheque-due, cron, user-data, record-prompt |
 
 ### 14.1 Security headers (`vercel.json`, all paths)
 
@@ -1801,7 +2120,9 @@ the camera and the gallery from the system picker.)
 `event`, `route`, `method`, `status`, `ms`, `error` (code only), `uid`
 (random id), `tid`, `path` (Blob path), `count`, `kid`. Anything else passed
 in is dropped. Never logged: emails, names, notes, codes, passwords, hashes,
-cookies, tokens, IP addresses, user agents, request bodies, cheque content.
+cookies, tokens, IP addresses, user agents, request bodies, cheque content
+(saved records and reminder emails included; a failed reminder logs only the
+relay's reason code).
 Stack traces are logged for unexpected errors only after the message has been
 replaced with the error class name.
 

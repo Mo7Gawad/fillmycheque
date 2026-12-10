@@ -134,5 +134,41 @@ export const LIMITS = Object.freeze({
   // The analytics page reads at most this many monthly files.
   analyticsMaxMonths: 36,
   // Users without a sign-in for this many days are listed as inactive.
-  inactiveDays: 30
+  inactiveDays: 30,
+
+  // Cheque records (SPEC 9.11) and their reminder emails (SPEC 11).
+  // Records per account (one file), and how many may be Scheduled at once.
+  chequeRecordsMax: 300,
+  chequeScheduledMax: 100,
+  // Same as the beneficiary input and the amount-in-words field.
+  beneficiaryMax: 200,
+  chequeWordsMax: 300,
+  // Optional cheque number (letters, digits and dashes) and note.
+  chequeNoMax: 20,
+  chequeNoteMax: 140,
+  // Reminder emails go this many days before the cheque date (UAE days).
+  reminderStages: Object.freeze([10, 3, 1]),
+  // Emails per daily run for every sender together; the rest waits.
+  remindersPerRun: 25,
+  // Parallel sends per batch, the relay timeout of one send, and no new
+  // batch once the run has used this much time.
+  reminderBatch: 5,
+  reminderSendTimeoutMs: 4000,
+  reminderStepBudgetMs: 5000,
+  // UAE time is UTC+4 all year (no daylight saving).
+  uaeOffsetMs: 4 * HOUR,
+
+  // The user's own email sender (SPEC 9.12): a test code lasts this long,
+  // allows this many tries, and at most this many are sent a day. The web
+  // app URL is at most senderUrlMax characters. A failure of the own sender
+  // is noted on the account at most once per senderFailNoteEvery.
+  senderTestTtl: 10 * MINUTE,
+  senderTestTtlSeconds: 600,
+  senderTestTries: 5,
+  senderTestsPerDay: 5,
+  senderUrlMax: 300,
+  senderFailNoteEvery: DAY,
+  // Set-up steps per account (per instance): per hour and per day.
+  senderStepsPerHour: 10,
+  senderStepsPerDay: 30
 });

@@ -1,5 +1,5 @@
 /*
- * fillmycheque - profile and settings page of the app (#profile): name, password, devices, admin permissions, activity, deletion
+ * fillmycheque - profile and settings page of the app (#profile): name, password, devices, admin permissions, email sender, activity, deletion
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
@@ -15,6 +15,7 @@ import { createOtpInput } from '../lib/otp-input.js';
 import { createPasswordField } from '../lib/password-field.js';
 import { activityTimeLabel, createNameForm, passwordChangedText, sessionsList } from '../lib/profile-common.js';
 import { localDetail } from '../lib/detail-text.js';
+import { createMailSenderPanel } from '../lib/mail-sender.js';
 import { clearFieldError, clearStatus, describeError, markFieldError, showError, showStatus } from '../lib/status.js';
 import { clearAccountKeys, forgetChequeDetails, userTag } from './device-data.js';
 import * as photoDb from './photo-db.js';
@@ -26,7 +27,7 @@ export const DELETE_WORD = 'DELETE';
 export const NOTICE_KEY = 'fmc.notice';
 
 /** Sections that become their own screen on a phone (#profile/<name>). */
-export const PHONE_SECTIONS = Object.freeze(['password', 'signins', 'activity']);
+export const PHONE_SECTIONS = Object.freeze(['password', 'signins', 'sender', 'activity']);
 
 /** A permission row: its words come from the dictionary in the page language. */
 function permission(key, labelKey, textKey) {
@@ -118,6 +119,12 @@ export function activityParts(item) {
       break;
     case 'support.ended':
       parts = [t('app.act.ended')];
+      break;
+    case 'sender.admin_on':
+      parts = [t('app.act.senderOn')];
+      break;
+    case 'sender.admin_off':
+      parts = [t('app.act.senderOff')];
       break;
     case 'user.reverted_admin_change':
       parts = [t('app.act.reverted', { name })];
@@ -664,6 +671,22 @@ function permissionsCard(me) {
   return card('pf-perms', 'app.perm.title', 'pf-main', rows, status);
 }
 
+// ---------- Email sender ----------
+
+function senderCard() {
+  const slot = h('div', { class: 'pf-sender' });
+  const section = card('pf-sender', 'sender.title', 'pf-sub', h('p', { class: 'muted small', i18n: 'sender.lead' }), slot);
+  section.dataset.sub = 'sender';
+  view.els.senderPanel = createMailSenderPanel({
+    root: slot,
+    base: '/api/me/mail-sender',
+    owner: 'self',
+    askPassword: true,
+    onChange: () => refreshMe()
+  });
+  return section;
+}
+
 // ---------- Admin activity ----------
 
 function activityCard() {
@@ -878,6 +901,7 @@ function phoneRows() {
   return h('nav', { class: 'card pf-rows only-narrow pf-main', i18nAttr: { 'aria-label': 'app.profile.more' } },
     row('password', 'admin.profile.changePassword'),
     row('signins', 'admin.profile.signins'),
+    row('sender', 'sender.title'),
     row('activity', 'app.profile.activityRow', badge));
 }
 
@@ -934,6 +958,7 @@ function renderPage(me) {
     h('div', { class: 'pf-grid' },
       h('div', { class: 'pf-col' }, profileCard(me), pw.section),
       h('div', { class: 'pf-col' }, signins.section, permissionsCard(me))),
+    senderCard(),
     activityCard(),
     phoneRows(),
     phoneLogout,
@@ -1004,6 +1029,8 @@ export async function showProfile(deps) {
  */
 export function leaveProfile() {
   stopWatchingSeen();
+  // The secret shown once is dropped with the panel.
+  if (view.els.senderPanel) view.els.senderPanel.destroy();
   view.rendered = false;
   view.els = {};
   if (view.root) {

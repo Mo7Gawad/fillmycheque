@@ -62,6 +62,9 @@ export function describeError(err, context = {}) {
       return message('info', 'err.resendWait', { wait: strong(formatDuration(wait || 60)) });
     case 'mail_unavailable':
       return message('error', 'err.mailUnavailable');
+    case 'own_mail_failed':
+      // The account's own email sender (Google Apps Script) did not send it.
+      return message('error', 'err.ownMailFailed');
     case 'rate_limited': {
       const save = context.flow === 'save';
       if (e.scope === 'month') {

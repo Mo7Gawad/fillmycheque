@@ -8,6 +8,7 @@ import { newLock } from '../auth/lockout.js';
 import { isId, newId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
 import { PreconditionFailedError } from '../storage/store.js';
+import { cleanMail } from './mail-sender.js';
 
 /** Storage path of the single admin record. */
 export const ADMIN_ACCOUNT_PATH = 'admin/account.enc';
@@ -165,7 +166,9 @@ export function normaliseAccount(account) {
     workspaceId: isId(a.workspaceId) ? a.workspaceId : null,
     // Language of the console and of the admin's emails; null means English.
     // Earlier codes (ar-AE, ar-EG) read as ar; the next write stores ar.
-    lang: normaliseLang(a.lang)
+    lang: normaliseLang(a.lang),
+    // Which sender sends the admin's emails (SPEC 6.3.10, 9.12).
+    mail: cleanMail(a.mail)
   };
 }
 

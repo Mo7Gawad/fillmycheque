@@ -7,6 +7,7 @@ import { normaliseLang } from '../../public/js/shared/langs.js';
 import { newLock } from '../auth/lockout.js';
 import { isId, newId } from '../crypto/ids.js';
 import { PreconditionFailedError } from '../storage/store.js';
+import { cleanMail } from './mail-sender.js';
 
 const STATUSES = new Set(['pending', 'active', 'blocked']);
 const LOCK_KEYS = Object.keys(newLock());
@@ -72,7 +73,9 @@ export function normaliseUser(user) {
     activitySeenAt: isoOrNull(user.activitySeenAt),
     // Language of the pages and emails; null until one is known (emails then go in English).
     // Earlier codes (ar-AE, ar-EG) read as ar; the next write stores ar.
-    lang: normaliseLang(user.lang)
+    lang: normaliseLang(user.lang),
+    // Which sender sends this account's emails (SPEC 6.3.1, 9.12).
+    mail: cleanMail(user.mail)
   };
 }
 

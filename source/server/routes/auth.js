@@ -12,13 +12,15 @@ import {
 import { isUnauthPurpose } from '../auth/otp-limits.js';
 import { validateUserSession } from '../auth/sessions.js';
 import { holdFloor, startTimer } from '../auth/timing.js';
-import { assertNotLocked, recordUserFailure, sendQuietly, signInOnDevice } from '../auth/user-account.js';
+import { assertNotLocked, recordUserFailure, sendQuietlyToUser, signInOnDevice } from '../auth/user-account.js';
 import { isOtpCode } from '../crypto/codes.js';
 import { newId } from '../crypto/ids.js';
 import { hmacHex, safeEqualHex } from '../crypto/mac.js';
 import { invalidInput } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
+import { deliverToUser } from '../mail/deliver.js';
 import { mailLang } from '../mail/lang.js';
+import { MailUnavailableError } from '../mail/relay-client.js';
 import { CODE_TEMPLATE_FOR } from '../mail/templates.js';
 import { countEvent } from '../repo/analytics.js';
 import * as codeQuota from '../repo/code-quota.js';
@@ -71,7 +73,8 @@ export async function findUserByEmail(ctx, email) {
 
 /**
  * Issues a code and emails it. Per-account limits answer 429; a mail
- * failure cancels the code (and its send) and answers 503 mail_unavailable.
+ * failure cancels the code (and its send) and answers 503 mail_unavailable
+ * (own_mail_failed when the account's own sender failed).
  * Setup and reset codes also count towards a shared daily cap; once it is
  * reached nothing is issued or sent and the result is false, so callers can
  * keep their usual neutral answer.
@@ -98,7 +101,9 @@ export async function sendCode(ctx, user, purpose, flowId, now, opts = {}) {
     try {
       // Codes anybody can ask for go in the stored language; a password
       // change is asked for from the signed-in page.
-      await ctx.mail.send(CODE_TEMPLATE_FOR[purpose], user.email, { code: issued.code },
+      // Through the account's own sender when it has one (never for set-up
+      // codes); a failure there is not sent again by the default sender.
+      await deliverToUser(ctx, user, CODE_TEMPLATE_FOR[purpose], { code: issued.code },
         mailLang(ctx, user.lang, { self: purpose === 'pwchange' }));
     } catch (err) {
       await otp.cancel(ctx, user.id, purpose, { dropSendAt: now });
@@ -293,6 +298,10 @@ async function verifySignin(ctx) {
   return { ok: true };
 }
 
+function errNameOf(err) {
+  return err && err.name ? err.name : 'Error';
+}
+
 async function resend(ctx) {
   const now = ctx.now;
   const flow = readFlowOrFail(ctx, ctx.req, ['signin', 'setup', 'reset', 'pwchange'], now);
@@ -307,7 +316,16 @@ async function resend(ctx) {
   const purpose = FLOW_PURPOSE[flow.flow];
   // When the shared setup/reset cap is reached nothing is sent, but the
   // answer and the cookie stay the same as for a flow without an account.
-  await sendCode(ctx, found.user, purpose, flow.flowId, now, { keepPendingHash: purpose === 'pwchange' });
+  // Anyone can start a setup or reset flow, so there a failed send (for
+  // example a broken own sender) is logged and answered like a flow without
+  // an account too; sign-in (after the password) and pwchange (signed in)
+  // keep the explicit error.
+  try {
+    await sendCode(ctx, found.user, purpose, flow.flowId, now, { keepPendingHash: purpose === 'pwchange' });
+  } catch (err) {
+    if (!(err instanceof MailUnavailableError) || (flow.flow !== 'reset' && flow.flow !== 'setup')) throw err;
+    ctx.log.warn('code_not_sent', { error: err.reason || errNameOf(err) });
+  }
   // A new code gives the flow a fresh 10 minutes.
   markCodeResent(ctx, ctx.res, flow, now);
   return codeSentBody();
@@ -402,7 +420,7 @@ async function resetComplete(ctx) {
     }
   });
   clearFlow(ctx, ctx.res);
-  await sendQuietly(ctx, 'password_changed', user.email, {}, mailLang(ctx, user.lang));
+  await sendQuietlyToUser(ctx, user, 'password_changed', {}, mailLang(ctx, user.lang));
   return { ok: true };
 }
 

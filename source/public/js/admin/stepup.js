@@ -20,7 +20,8 @@ export const STEP_UP_VERBS = Object.freeze({
   unblock: 'admin.stepup.action.unblock',
   remove: 'admin.stepup.action.remove',
   email: 'admin.stepup.action.email',
-  support: 'admin.stepup.action.support'
+  support: 'admin.stepup.action.support',
+  sender: 'admin.stepup.action.sender'
 });
 
 /**

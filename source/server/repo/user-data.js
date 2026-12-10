@@ -5,6 +5,8 @@
 
 import * as activity from './activity.js';
 import { anonymiseAccount } from './analytics.js';
+import * as chequeDue from './cheque-due.js';
+import * as cheques from './cheques.js';
 import * as directory from './directory.js';
 import * as emailIndex from './email-index.js';
 import { otpPath } from './otp.js';
@@ -29,8 +31,8 @@ async function step(fn) {
 
 /**
  * Deletes all data of a user (SPEC S20): templates, kept versions, photos,
- * activity, email codes, the user record, the email index entry and the
- * directory entry.
+ * activity, cheque records and their reminder index entries, email codes,
+ * the user record, the email index entry and the directory entry.
  *
  * First every session is ended with a conditional write (new session
  * version, empty list), so no new request of the account gets past the
@@ -49,6 +51,7 @@ export async function deleteUserData(ctx, user) {
   await step(() => updateUser(ctx, user.id, (u) => ({ ...u, sessionVersion: u.sessionVersion + 1, sessions: [] })));
   await step(() => deleteAllForUser(ctx, user.id));
   await step(() => activity.remove(ctx, user.id));
+  await step(() => cheques.removeAll(ctx, user.id));
   await ctx.secureStore.delete(otpPath(user.id));
   // Read again just before the record goes: the email may have been changed
   // by the admin since this request started.
@@ -64,6 +67,14 @@ export async function deleteUserData(ctx, user) {
   // Second pass: writes of requests that were already running.
   await step(() => deleteAllForUser(ctx, user.id));
   await step(() => activity.remove(ctx, user.id));
+  await step(() => cheques.removeAll(ctx, user.id));
+  try {
+    // Reminder index entries of the account (one write, only when it has any).
+    await step(() => chequeDue.removeOwner(ctx, user.id));
+  } catch (err) {
+    // The daily job drops entries whose account is gone.
+    ctx.log.warn('cheque_due_remove_failed', { uid: user.id, error: err && err.name ? err.name : 'Error' });
+  }
   try {
     await anonymiseAccount(ctx, user.id, (fresh && fresh.user.createdAt) || user.createdAt || null);
   } catch (err) {

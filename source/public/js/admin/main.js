@@ -13,6 +13,7 @@ import { createAnalyticsView } from './analytics.js';
 import { createAuditView, loadAllUsers } from './audit.js';
 import { recoveryLeftText } from './codes.js';
 import { adminAllowanceNotice, showAdminError } from './messages.js';
+import { createSenderView } from './sender.js';
 import { createSignin } from './signin.js';
 import { applyMe, call, onActivity, sessionLeftText, sessionTimes } from './state.js';
 import { createSupportView } from './support.js';
@@ -34,7 +35,8 @@ const views = {
   support: qs('#view-support'),
   analytics: qs('#view-analytics'),
   audit: qs('#view-audit'),
-  profile: qs('#view-profile')
+  profile: qs('#view-profile'),
+  sender: qs('#view-sender')
 };
 
 let me = null;
@@ -50,8 +52,11 @@ const users = createUsersView({
     support.start(entry).catch((err) => {
       if (err && err.error !== 'signed_out') showAdminError(qs('#users-status'), err);
     });
-  }
+  },
+  onOpenSender: (entry) => router && router.go('sender', entry.id)
 });
+
+const sender = createSenderView({ root: views.sender });
 
 const support = createSupportView({
   root: views.support,
@@ -79,6 +84,7 @@ function leaveConsole(notice) {
   timer = null;
   hideIdle();
   support.reset();
+  sender.leave();
   for (const dlg of qsa('dialog[open]')) dlg.close();
   consoleEl.hidden = true;
   document.body.className = 'auth admin-signin';
@@ -185,14 +191,16 @@ async function showProfile() {
   }
 }
 
-async function showView(name) {
+async function showView(name, param) {
   for (const link of qsa('[data-nav]')) {
     if (link.dataset.nav === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   if (!signedIn) return;
   clearStatus(noticeEl);
+  if (name !== 'sender') sender.leave();
   if (name === 'users') await users.show();
+  else if (name === 'sender') await sender.show(param);
   else if (name === 'audit') await audit.show();
   else if (name === 'analytics') await analytics.show();
   else if (name === 'support') support.show();
@@ -223,7 +231,7 @@ async function enterConsole(info = {}) {
   }
 
   if (!router) {
-    router = createHashRouter({ views, defaultView: 'users', onChange: (name) => showView(name) });
+    router = createHashRouter({ views, defaultView: 'users', onChange: (name, param) => showView(name, param) });
   } else {
     router.refresh();
   }
@@ -257,12 +265,18 @@ function setTitle(key) {
   document.title = t(key);
 }
 
+/** Views that are not drawn again on a language change. */
+const LANG_KEEPS_VIEW = new Set(['support', 'sender', 'profile']);
+
 onLangChange(() => {
   paintSession();
   // Lists and charts are built from data: draw the open view again. Support
   // mode keeps its editor as it is (unsaved positions are never redrawn).
   const current = router && router.current ? router.current() : null;
-  if (signedIn && current && current !== 'support') showView(current);
+  // The email sender panel (on the sender view and on the profile) words
+  // itself again and keeps a secret shown once; the profile words its
+  // facts again itself.
+  if (signedIn && current && !LANG_KEEPS_VIEW.has(current)) showView(current);
 });
 
 // The choice is stored in the admin record for the daily summary email

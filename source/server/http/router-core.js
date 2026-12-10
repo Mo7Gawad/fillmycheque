@@ -173,6 +173,13 @@ export function createRouter({ config, log, clock, ipLimiter, userLimiter }) {
       sendError(res, 503, 'store_unavailable');
       return 503;
     }
+    if (err instanceof MailUnavailableError && err.own === true) {
+      // The account's own sender failed (OwnMailError); there is no
+      // fallback to the default sender (SPEC 9.12).
+      log.warn('own_mail_failed', { ...info, error: err.reason });
+      sendError(res, 503, 'own_mail_failed');
+      return 503;
+    }
     if (err instanceof MailUnavailableError) {
       log.warn('mail_unavailable', { ...info, error: err.reason });
       sendError(res, 503, 'mail_unavailable');

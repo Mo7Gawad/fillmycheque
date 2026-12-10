@@ -23,6 +23,8 @@ export const ACTION_LABELS = Object.freeze({
   'admin.password_changed': { symbol: '→', label: 'admin.audit.a.adminPassword', group: 'admin.audit.group.admin' },
   'admin.totp_replaced': { symbol: '↻', label: 'admin.audit.a.totpReplaced', group: 'admin.audit.group.admin' },
   'admin.logout_all': { symbol: '→', label: 'admin.audit.a.adminLogoutAll', group: 'admin.audit.group.admin' },
+  'admin.mail_sender_on': { symbol: '✉', label: 'admin.audit.a.adminSenderOn', group: 'admin.audit.group.admin' },
+  'admin.mail_sender_off': { symbol: '↺', label: 'admin.audit.a.adminSenderOff', group: 'admin.audit.group.admin' },
   'support.started': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.supportStarted', group: 'admin.audit.group.support' },
   'support.ended': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.supportEnded', group: 'admin.audit.group.support' },
   'support.saved_new': { symbol: '●', tag: 'admin.audit.supportTag', label: 'admin.audit.a.savedNew', group: 'admin.audit.group.support' },
@@ -39,6 +41,8 @@ export const ACTION_LABELS = Object.freeze({
   'user.email_changed': { symbol: '✎', label: 'admin.audit.a.emailChanged', group: 'admin.audit.group.users' },
   'user.deleted_self': { symbol: '✕', label: 'admin.audit.a.deletedSelf', group: 'admin.audit.group.users' },
   'user.reverted_admin_change': { symbol: '↺', label: 'admin.audit.a.reverted', group: 'admin.audit.group.users' },
+  'user.mail_sender_on': { symbol: '✉', label: 'admin.audit.a.senderOn', group: 'admin.audit.group.users' },
+  'user.mail_sender_off': { symbol: '↺', label: 'admin.audit.a.senderOff', group: 'admin.audit.group.users' },
   'system.purge': { symbol: 'ℹ', label: 'admin.audit.a.purge', group: 'admin.audit.group.system' },
   'system.digest': { symbol: 'ℹ', label: 'admin.audit.a.digest', group: 'admin.audit.group.system' }
 });

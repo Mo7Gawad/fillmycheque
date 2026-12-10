@@ -146,7 +146,7 @@ describe('account deletion gate and device data', () => {
 
 describe('profile settings', () => {
   it('names the phone sub-screens and the two permissions as designed', () => {
-    assert.deepEqual([...PHONE_SECTIONS], ['password', 'signins', 'activity']);
+    assert.deepEqual([...PHONE_SECTIONS], ['password', 'signins', 'sender', 'activity']);
     assert.equal(subViewFor('activity'), 'activity');
     assert.equal(subViewFor('Password'), 'password');
     assert.equal(subViewFor('templates'), '');

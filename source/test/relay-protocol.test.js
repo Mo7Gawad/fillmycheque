@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import vm from 'node:vm';
 import { createClock } from '../server/clock.js';
 import { createRelayClient, MailUnavailableError, signRelayRequest } from '../server/mail/relay-client.js';
-import { MAIL_TEMPLATES, PRIORITY_TEMPLATES } from '../server/mail/templates.js';
+import { isValidMail, MAIL_TEMPLATES, PRIORITY_TEMPLATES } from '../server/mail/templates.js';
 
 const CODE_GS = readFileSync(new URL('../apps-script/Code.gs', import.meta.url), 'utf8');
 const SECRET = 'test-relay-secret-0123456789abcdefghijklmn';
@@ -104,7 +104,7 @@ function loadRelay(options = {}) {
     }
   };
   const context = vm.createContext(sandbox);
-  vm.runInContext(CODE_GS, context, { filename: 'Code.gs' });
+  vm.runInContext(options.code || CODE_GS, context, { filename: 'Code.gs' });
   // Apps Script shares globals between the files of a project.
   if (options.mailText) vm.runInContext(options.mailText, context, { filename: 'MailText.gs' });
   const post = (body) => {
@@ -187,7 +187,10 @@ describe('mail relay protocol (Node client and Code.gs)', () => {
 
   it('builds every template with the footer and APP_URL links only', () => {
     const relay = loadRelay();
-    const sample = { code: '123456', name: 'Layla', note: 'Moved 2 mm', templateName: 'Home', count: 3, newCount: 1 };
+    const sample = {
+      code: '123456', name: 'Layla', note: 'Moved 2 mm', templateName: 'Home', count: 3, newCount: 1,
+      days: 5, chequeDate: '24-12-2026', beneficiary: 'Layla Noor', amount: '1,500.50', chequeNo: '000123', place: 'app'
+    };
     for (const template of Object.keys(MAIL_TEMPLATES)) {
       const data = Object.fromEntries(MAIL_TEMPLATES[template].map((k) => [k, sample[k]]));
       assert.equal(relay.context.validateData(template, data), true, template);
@@ -423,5 +426,89 @@ describe('email language (Node client and Code.gs)', () => {
       assert.equal(relay.state.sent.length, 2);
       for (const msg of relay.state.sent) assert.match(msg.htmlBody, /^<div dir="rtl" lang="ar"/);
     }
+  });
+});
+
+describe('cheque reminder emails (Code.gs)', () => {
+  const MAIL_TEXT_GS = readFileSync(new URL('../apps-script/MailText.gs', import.meta.url), 'utf8');
+  const data = { chequeDate: '24-12-2026', beneficiary: 'Layla <b>Noor</b>', amount: '1,500.50', chequeNo: '000123', place: 'app' };
+
+  it('builds the soon and tomorrow reminders with the details, the funds line and the records link', () => {
+    const relay = loadRelay();
+    const soon = relay.context.buildEmail('cheque_due_soon', { days: 5, ...data }, APP_URL);
+    assert.equal(soon.subject, 'Reminder: a cheque you issued is due soon');
+    assert.match(soon.body, /dated 24-12-2026, 5 days from today/);
+    assert.match(soon.body, /Beneficiary: Layla <b>Noor<\/b>/);
+    assert.match(soon.body, /Amount: AED 1,500\.50/);
+    assert.match(soon.body, /Cheque number: 000123/);
+    assert.match(soon.body, /sufficient funds/);
+    assert.ok(soon.htmlBody.includes('Layla &lt;b&gt;Noor&lt;/b&gt;'));
+    const hrefs = [...soon.htmlBody.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+    assert.deepEqual(hrefs, [APP_URL + '/app#cheques']);
+    assert.ok(!soon.subject.includes('Layla'), 'subjects never carry request data');
+
+    const tomorrow = relay.context.buildEmail('cheque_due_tomorrow', { ...data, chequeNo: '', place: 'ws' }, APP_URL);
+    assert.equal(tomorrow.subject, 'Reminder: your cheque is due tomorrow');
+    assert.match(tomorrow.body, /dated tomorrow, 24-12-2026/);
+    assert.doesNotMatch(tomorrow.body, /Cheque number/);
+    assert.deepEqual([...tomorrow.htmlBody.matchAll(/href="([^"]*)"/g)].map((m) => m[1]), [APP_URL + '/admin/workspace#cheques']);
+    // The last reminder asks for the funds once and says it is the last one.
+    assert.equal((tomorrow.body.match(/funds/g) || []).length, 1);
+    assert.match(tomorrow.body, /last reminder for this cheque/);
+    assert.doesNotMatch(tomorrow.body, /stop further reminders/);
+    assert.match(soon.body, /stop further reminders/);
+  });
+
+  it('builds the sender changed notice as a priority email without request data', () => {
+    const relay = loadRelay();
+    const notice = relay.context.buildEmail('sender_changed', {}, APP_URL);
+    assert.equal(notice.subject, 'Your fillmycheque emails now come from your own sender');
+    assert.match(notice.body, /If this wasn't you/);
+    assert.ok(PRIORITY_TEMPLATES.has('sender_changed'));
+  });
+
+  it('checks the reminder data like the server', () => {
+    const relay = loadRelay();
+    const ok = { days: 3, ...data };
+    assert.equal(relay.context.validateData('cheque_due_soon', ok), true);
+    for (const bad of [{ days: 1 }, { days: 11 }, { days: 2.5 }, { chequeDate: '2026-12-24' }, { amount: '1500.50' },
+      { amount: '1,500.5' }, { chequeNo: 'no/1' }, { chequeNo: 'x'.repeat(21) }, { place: 'admin' },
+      { beneficiary: 'x'.repeat(201) }, { beneficiary: 'a‮b' }]) {
+      assert.equal(relay.context.validateData('cheque_due_soon', { ...ok, ...bad }), false, JSON.stringify(bad));
+      assert.equal(isValidMail('cheque_due_soon', { ...ok, ...bad }), false, JSON.stringify(bad));
+    }
+    assert.equal(relay.context.validateData('cheque_due_tomorrow', data), true);
+    assert.equal(relay.context.validateData('cheque_due_tomorrow', { days: 3, ...data }), false);
+    assert.equal(isValidMail('cheque_due_soon', ok), true);
+    assert.equal(isValidMail('cheque_due_tomorrow', data), true);
+  });
+
+  it('writes the Arabic reminder with the Arabic plural forms', () => {
+    const relay = loadRelay({ mailText: MAIL_TEXT_GS });
+    const two = relay.context.buildEmail('cheque_due_soon', { days: 2, ...data }, APP_URL, 'ar');
+    assert.match(two.body, /يومين/);
+    const five = relay.context.buildEmail('cheque_due_soon', { days: 5, ...data }, APP_URL, 'ar');
+    assert.match(five.body, /5 أيام/);
+    assert.match(five.htmlBody, /^<div dir="rtl" lang="ar"/);
+    const tomorrow = relay.context.buildEmail('cheque_due_tomorrow', data, APP_URL, 'ar');
+    assert.match(tomorrow.subject, /غدًا/);
+  });
+
+  it('keeps the quota reserve: reminders are not priority emails', async () => {
+    const relay = loadRelay({ remaining: 10 });
+    await assert.rejects(clientFor(relay).send('cheque_due_tomorrow', 'layla@example.net', data),
+      (err) => err instanceof MailUnavailableError && err.reason === 'quota');
+    assert.equal(PRIORITY_TEMPLATES.has('cheque_due_soon'), false);
+    assert.equal(PRIORITY_TEMPLATES.has('cheque_due_tomorrow'), false);
+  });
+
+  it('an older relay without the templates refuses them with bad_template', async () => {
+    const older = CODE_GS.replace(/  cheque_due_soon: \{[\s\S]*?\n  \},\n  cheque_due_tomorrow: \{[\s\S]*?\n  \}\n\};/, '};');
+    assert.notEqual(older, CODE_GS);
+    const relay = loadRelay({ code: older });
+    await assert.rejects(clientFor(relay).send('cheque_due_tomorrow', 'layla@example.net', data),
+      (err) => err instanceof MailUnavailableError && err.reason === 'bad_template');
+    // Sign-in codes still work.
+    assert.deepEqual(await clientFor(relay).send('signin_code', 'layla@example.net', { code: '123456' }), { ok: true, remaining: 99 });
   });
 });

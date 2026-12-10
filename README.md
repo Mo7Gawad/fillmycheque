@@ -3,9 +3,10 @@
 fillmycheque is a small web service for filling in your own pre-printed bank
 cheques. You type the date, the beneficiary and the amount; the service
 writes the amount in words and prints the four values exactly in place on the
-cheque, using a calibration template that matches your printer. Cheque
-details never leave your device: only account data and template positions
-are stored on the server, encrypted. It is the online successor of the
+cheque, using a calibration template that matches your printer. The cheque
+details you type stay on your device: only account data, template positions
+and the cheques you choose to save as records are stored on the server,
+encrypted (records are deleted with the account). It is the online successor of the
 original offline single-file Cheque Printer, and prints identically to it
 (Emirates NBD cheque layout, AED).
 
@@ -44,8 +45,13 @@ original offline single-file Cheque Printer, and prints identically to it
 - **Profile pages** for users and the admin: name, password change, recent
   sign-ins, sign out everywhere, admin permissions, account deletion,
   authenticator replacement and new recovery codes.
-- **Daily maintenance job**: admin digest of pending requests and purges of
-  expired data.
+- **Cheque records**: after a real print the page asks whether to keep a
+  record of the cheque. Records (stored encrypted, deleted with the account)
+  move from Printed to Scheduled to Cashed by beneficiary, or Cancelled, with
+  one step back to correct a mis-click. While a cheque is Scheduled, reminder
+  emails go out 10, 3 and 1 day before its date.
+- **Daily maintenance job**: admin digest of pending requests, cheque
+  reminder emails and purges of expired data.
 - **Two languages**: English and formal Modern Standard Arabic on every
   page, dialog, message and email, with a right-to-left layout for Arabic
   and Western digits everywhere. A switcher on every page (each language
