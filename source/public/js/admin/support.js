@@ -9,7 +9,7 @@ import { describeEdits, OFF, POS_LABELS, r2, rangeText, SHORT_LABELS, snapshot }
 import { confirmDialog } from '../lib/dialog.js';
 import { h, replaceChildren } from '../lib/dom.js';
 import { bindAttr, onLangChange, t, tNodes, tParts } from '../lib/i18n.js';
-import { numberField } from '../lib/number-field.js';
+import { numberField, withSpinButtons } from '../lib/number-field.js';
 import { clearStatus, showStatus } from '../lib/status.js';
 import { charCount } from '../lib/validate.js';
 import { LIMITS } from '../shared/limits.js';
@@ -146,8 +146,8 @@ export function createSupportView(options) {
           h('th', { scope: 'col' }, h('span', { class: 'only-wide', i18n: 'admin.support.colPt' }), h('span', { class: 'only-narrow', i18n: 'app.pos.pt' })))),
         posBody)),
     h('div', { class: 'nudge support-nudge' },
-      h('label', { class: 'label', for: 'sup-nx', i18n: 'admin.support.nudgeX' }), nudgeX,
-      h('label', { class: 'label', for: 'sup-ny', i18n: 'admin.support.nudgeY' }), nudgeY),
+      h('label', { class: 'label', for: 'sup-nx', i18n: 'admin.support.nudgeX' }), withSpinButtons(nudgeX),
+      h('label', { class: 'label', for: 'sup-ny', i18n: 'admin.support.nudgeY' }), withSpinButtons(nudgeY)),
     posNote,
     changes);
 
@@ -321,7 +321,7 @@ export function createSupportView(options) {
       }
       return h('tr', null,
         h('th', { scope: 'row' }, h('span', { class: 'only-wide', i18n: POS_LABELS[key] }), h('span', { class: 'only-narrow', i18n: SHORT_LABELS[key] })),
-        h('td', null, x), h('td', null, y), h('td', null, pt));
+        h('td', null, withSpinButtons(x)), h('td', null, withSpinButtons(y)), h('td', null, key === 'words2' ? pt : withSpinButtons(pt)));
     });
     replaceChildren(posBody, rows);
   }

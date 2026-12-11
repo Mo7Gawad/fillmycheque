@@ -5,7 +5,7 @@
 
 import { h } from '../lib/dom.js';
 import { onLangChange, t } from '../lib/i18n.js';
-import { numberField } from '../lib/number-field.js';
+import { numberField, withSpinButtons } from '../lib/number-field.js';
 import { LIMITS } from '../shared/limits.js';
 import { FIELD_KEYS, PT, SCAN_DX, SCAN_DY, validPt } from './cheque.js';
 
@@ -186,9 +186,9 @@ export function createPositions(els) {
     }
     const tr = h('tr', { id: 'row_' + k },
       h('td', null, h('span', { class: 'pos-name', i18n: POS_LABELS[k] }), ' ', admin),
-      h('td', { class: 'num' }, x, ' ', h('span', { i18n: 'app.pos.mm' })),
-      h('td', { class: 'num' }, y, ' ', h('span', { i18n: 'app.pos.mm' })),
-      k === 'words2' ? h('td', { class: 'muted', i18n: 'app.pos.sameAsLine1' }) : h('td', { class: 'num' }, pt, ' ', ptMode));
+      h('td', { class: 'num' }, withSpinButtons(x), ' ', h('span', { i18n: 'app.pos.mm' })),
+      h('td', { class: 'num' }, withSpinButtons(y), ' ', h('span', { i18n: 'app.pos.mm' })),
+      k === 'words2' ? h('td', { class: 'muted', i18n: 'app.pos.sameAsLine1' }) : h('td', { class: 'num' }, withSpinButtons(pt), ' ', ptMode));
     els.tableBody.appendChild(tr);
     rows[k] = { tr, x, y, pt, ptMode, admin };
 
@@ -366,6 +366,7 @@ export function createPositions(els) {
   // ---------- Shift (nudge) ----------
   for (const [input, axis] of [[els.nudgeX, 'x'], [els.nudgeY, 'y']]) {
     numberField(input);
+    withSpinButtons(input);
     input.addEventListener('input', () => {
       const v = +input.value || 0;
       if (Math.abs(v) > LIMITS.nudgeMax) return;

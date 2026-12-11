@@ -649,6 +649,52 @@
   font-size: 14px;
 }
 
+/* − / + buttons around a number field (like the arrows of a number input) */
+.num-spin {
+  display: inline-flex;
+  align-items: stretch;
+  vertical-align: middle;
+}
+
+.num-spin .input.input-num {
+  border-radius: 0;
+  text-align: center;
+}
+
+.num-spin__btn {
+  min-width: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-sunken, #f1f4f8);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.num-spin__btn:first-child {
+  border-inline-end: 0;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.num-spin__btn:last-child {
+  border-inline-start: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.num-spin__btn:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.num-spin__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .pos-table td input.input-num[id$="_pt"] {
   width: 64px;
 }
