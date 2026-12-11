@@ -67,6 +67,24 @@ and the `#sender` console view (12.2, 12.3), `mail/user-mail.js`,
 and `scripts/build-user-relay.js` (section 2), and control S33. No new
 environment variable (section 4).
 
+Revision 1.6 (cheque setup): the cheque sits at the Middle (default),
+Right side or Left side of a portrait A4 page, top edge first; a template is
+for Emirates NBD (known layout) or another bank measured with a 7-step
+ruler wizard, and stores its cheque (bank, size, placement), field widths
+and a "ready" flag (template version 2, 6.3.5). Templates stored before are
+read as Emirates NBD at the Middle with the old page offset moved into their
+shift, so they print on exactly the same spot, and are written as version 2
+only by the user's next save (no extra writes). New: the "Get your printer
+ready" card, a test print on plain A4 with a 10 cm scale line, the
+whole-text adjust screen, the first-print settings card, Ctrl+Enter, the
+Printing guide (`#guide`), the `X-Layout: 2` request header with
+`409 reload_required` for pages loaded before the change (7.3, 7.4), the
+`/ready` routes (9.4, 9.8), the cheque block and cm units in admin support
+mode (9.6), audit and activity details in cm, `shared/cheque-geometry.js`,
+`lib/svg.js`, `app/setup.js`, `setup-art.js`, `print-help.js` and `guide.js`
+(section 2), the placement and test page rules (13) and control S34. All
+measures the user sees are in cm; storage and the API stay in mm.
+
 Contents
 
 1. Scope and principles
@@ -208,12 +226,16 @@ source/
                           lang-switch.js (language switcher), detail-text.js
                           (stored English details shown in the page language),
                           number-field.js (number fields with Western digits),
-                          mail-sender.js (own email sender panel and guide)
+                          mail-sender.js (own email sender panel and guide),
+                          svg.js (SVG pictures built safely: no style or on*
+                          attributes, text through textContent)
     js/i18n/              en.js (source text), ar.js
     js/shared/            password-policy.js, common-passwords.js, limits.js,
                           langs.js (language list, browser match, plural rules,
                           earlier codes read as ar), cheques.js (record statuses,
-                          steps, UAE days and reminder stages)
+                          steps, UAE days and reminder stages), cheque-geometry.js
+                          (cheque size, placement on A4, cm/mm, legacy
+                          normalisation, wizard measures)
                           (imported by both browser and server)
     js/pages/             signin.js, request.js, setup.js, reset.js,
                           admin-setup.js
@@ -222,7 +244,12 @@ source/
                           templates.js, photos.js, photo-db.js, profile.js,
                           banners.js, offline.js, endpoints.js, workspace.js,
                           print-report.js, cheques.js (#cheques records page),
-                          record-prompt.js (the record question after a print)
+                          record-prompt.js (the record question after a print),
+                          setup.js (printer ready card, bank choice, measure
+                          wizard, placement picker, test question, adjust
+                          screen), setup-art.js (pictures), print-help.js
+                          (print settings card and reminder), guide.js
+                          (#guide Printing guide)
     js/admin/             main.js, signin.js, users.js, support.js, audit.js,
                           profile.js, stepup.js, meters.js, analytics.js,
                           analytics-model.js, charts.js, sender.js (#sender/<id> view)
@@ -650,39 +677,66 @@ version 2 with that code in the slot of its purpose.
 by the server during an admin support save. A user save of an admin-tagged
 template keeps `origin` (with `ack: true`) until the user saves a change, at
 which point `origin` becomes `null`. `prevUntil` is set when an admin overwrite
-kept the old version.
+kept the old version. The index is unchanged by cheque setup: it has no
+`cheque` or `ready` (the page reads them from the opened template).
 
 #### 6.3.5 Template (`templates/<userId>/<tplId>.enc`)
 
 ```json
-{ "v": 1, "id": "...", "name": "Home – Epson",
+{ "v": 2, "id": "...", "name": "Home – Epson",
+  "cheque": { "bank": "enbd", "w": 195, "h": 95, "place": "middle" },
   "fields": {
-    "date":    { "x": 120.0, "y": 26.1, "pt": null },
-    "payee":   { "x": 18.5,  "y": 35.6, "pt": null },
-    "words1":  { "x": 14.5,  "y": 45.6, "pt": null },
-    "words2":  { "x": 3.5,   "y": 55.6, "pt": null },
-    "figures": { "x": 136.5, "y": 54.4, "pt": null } },
+    "date":    { "x": 120.0, "y": 26.1, "w": 52,  "pt": null },
+    "payee":   { "x": 18.5,  "y": 35.6, "w": 144, "pt": null },
+    "words1":  { "x": 14.5,  "y": 45.6, "w": 96,  "pt": null },
+    "words2":  { "x": 3.5,   "y": 55.6, "w": 113, "pt": null },
+    "figures": { "x": 136.5, "y": 54.4, "w": 37,  "pt": null } },
   "nudge": { "x": 0, "y": 0 },
+  "ready": false,
   "rev": 3, "createdAt": "...", "updatedAt": "...", "updatedBy": "user | admin",
   "origin": null, "photoOnline": false }
 ```
 
 Field values are in the same coordinate system as V1's `FIELDS` (mm from the
-scan's top-left; the UI shows them plus `SCAN_DX/SCAN_DY`). Field widths are
-the V1 constants and are not stored. Validation:
+scan's top-left; the UI shows them plus `SCAN_DX/SCAN_DY`). `w` is the room
+the text may use (mm), stored per template since cheque setup.
+`cheque` is the cheque the template is for: `bank` `enbd` (Emirates NBD,
+known layout) or `other` (measured by the user), its size in mm and its
+`place` on the A4 page (`middle`, `right`, `left`; 13). `ready` is true once
+the user confirmed a test print (9.4 `/ready`). Validation
+(`server/validate.js`, `shared/cheque-geometry.js`):
 
-* exactly the five keys above; `x` in [-20, 215], `y` in [-20, 115], rounded
-  to 0.01;
+* exactly the five keys above; `x` in [-20, 215], `y` in [-20, 125], rounded
+  to 0.01; `w` optional in a body, in [5, 210] rounded to 0.01 (absent gives
+  the V1 width: date 52, payee 144, words1 96, words2 113, figures 37);
 * `pt` is `null` or a number in [6, 16] rounded to 0.25; `words2.pt` is
   always stored as `null` (it follows line 1, as in V1);
-* `nudge.x`, `nudge.y` in [-20, 20], rounded to 0.01;
+* `nudge.x`, `nudge.y` in [-25, 25], rounded to 0.01;
+* `cheque`: exactly `bank`, `w`, `h`, `place`; `bank` in `enbd`/`other`, `w`
+  in [100, 210] and `h` in [50, 120] mm rounded to 0.01, `place` in
+  `middle`/`right`/`left`;
+* `ready`: a boolean;
 * `name`: trimmed, internal whitespace collapsed, 1 to 60 characters, no
   control, zero-width or bidi characters (`CONTROL_RE`), unique per user (case-insensitive).
+
+**Legacy templates (version 1)** were stored without `cheque`, `ready` and
+widths, and printed with the cheque at 10.55 mm / 0.35 mm on the page.
+Every read (`cleanTemplate`: GET, list-open, kept copies, ack, photo flag,
+revert, support) normalises them with `normaliseLayout`: Emirates NBD
+195 x 95 at the Middle (7.5 mm / 0 mm), `nudge.x + 3.05`, `nudge.y + 0.35`
+(`LEGACY_SHIFT`, so every text prints on exactly the same spot; a stored
+shift of 20 becomes 23.05, inside the 25 mm limit), V1 widths, `ready: true`.
+Normalising is idempotent and never writes: the version 2 record is stored
+by the next write that happens anyway (the user's next real save, an ack or
+a photo flag change). A save identical to the normalised template writes
+nothing. A version 2 file with an invalid `cheque` is malformed and refused.
 
 #### 6.3.6 Previous version (`templates/<userId>/<tplId>.prev.enc`)
 
 `{ "v": 1, "template": { ...template as it was... }, "indexItem": { ... }, "keptUntil": "..." }`
-(keptUntil = overwrite time + 30 days).
+(keptUntil = overwrite time + 30 days). The kept template is normalised on
+read like any template (a copy kept before cheque setup reads as version 2);
+a revert restores its cheque, positions, shift and ready flag.
 
 #### 6.3.7 Photo (`photos/<userId>/<tplId>.enc`)
 
@@ -702,8 +756,18 @@ cookies or cheque text.
 ```json
 { "v": 1, "at": "...", "actor": "admin | user | system", "action": "support.saved_new",
   "userId": "... or null", "userEmail": "... or null", "templateId": null,
-  "templateName": null, "detail": "Amount X 136.5 → 134.5", "note": null }
+  "templateName": null, "detail": "Amount X 14 cm → 13.8 cm", "note": null }
 ```
+
+Position details (audit and activity, written by `describeChanges` and the
+support `supportDetail`) are in cm, as the editors show them: X and Y are
+the stored value plus the scan offset, up to two decimals with trailing
+zeros dropped, and 0.001 cm when two values look the same at 0.01 cm, e.g.
+`Amount X 13.995 cm → 13.997 cm`, `Date width 5.2 cm → 4.9 cm`,
+`Shift X 0.31 cm → 0.41 cm`, `Cheque Emirates NBD 19.5 × 9.5 cm, middle →
+Other bank 18 × 8.5 cm, right`. Entries written before revision 1.6 keep
+their stored text (mm values without a unit); `detail-text.js` words both
+forms in the page language.
 
 Action codes (`<act>` in the file name in brackets):
 
@@ -918,6 +982,13 @@ fresh session where the flow says it stays signed in).
   `X-Content-Type-Options: nosniff`.
 * The cron route instead requires `Authorization: Bearer <CRON_SECRET>`
   (timing-safe compare) and is GET only.
+* Layout version: the pages send `X-Layout: 2` on every request. The
+  template routes that read or write positions (9.4 GET one, POST, PUT,
+  revert, ready; the same on the workspace; support GET template and save)
+  answer `409 {"error":"reload_required"}` without it, so a page loaded
+  before cheque setup can neither print a normalised shift at the old page
+  offset nor save without `cheque`; a reload fixes it. The list, ack and
+  photo routes do not check it. A correctness gate, not a security control.
 * Unknown routes: `404 {"error":"not_found"}`; wrong method:
   `405 {"error":"method_not_allowed"}`.
 * Route resolution (`api/router.js`): the `__route` query parameter set by
@@ -931,7 +1002,8 @@ fresh session where the flow says it stays signed in).
 `{ "error": "<code>", ...extra }`. Extras: `retryAfter` (seconds),
 `triesLeft`, `field`, `current` (conflicts). Messages for people are written
 by the UI from the code. Status codes: 400, 401, 403, 404, 405, 409, 410,
-413, 415, 429, 500, 503.
+413, 415, 429, 500, 503. `409 reload_required` (7.3) is shown as "This page
+is out of date. Reload the page to continue."
 
 ---
 
@@ -1086,6 +1158,7 @@ every storage read is counted in the usage meter (`blobReadsApprox`).
 | Pending access requests | 20 (beyond that, requests are dropped silently); the place is reserved in the directory with one conditional write that checks both caps before the user file is written |
 | Users in total | `MAX_USERS` (default 50), reserved the same way for requests and invitations |
 | Templates per user | 20 |
+| Template geometry | cheque 100-210 x 50-120 mm; field `x` -20..215, `y` -20..125, width 5-210 mm, size 6-16 pt; shift ±25 mm (a legacy shift of 20 plus 3.05 must still pass); measures within 5 mm of a cheque edge are warned about in the setup |
 | Photo size | 400 KB JPEG (409,600 bytes decoded) |
 | Name | 1-60 characters, at least one letter or digit |
 | Request note | 0-140 characters |
@@ -1160,12 +1233,13 @@ and answers `401 { error: "bad_password" }`.
 | Method | Path | Auth | Body | Success |
 | --- | --- | --- | --- | --- |
 | GET | `/api/templates` | user | - | `{ items }` (index items) |
-| POST | `/api/templates` | user | `{ name, fields, nudge }` | `201 { template }` |
+| POST | `/api/templates` | user | `{ name, fields, nudge, cheque?, ready? }` | `201 { template }`; `cheque` absent gives Emirates NBD 195 x 95 at the Middle; `ready` defaults to false |
 | GET | `/api/templates/:id` | user | - | `{ template }` |
-| PUT | `/api/templates/:id` | user | `{ baseRev, name?, fields, nudge }` | `{ template }`; `409 { error: "conflict", current: { rev, updatedAt, updatedBy } }` |
+| PUT | `/api/templates/:id` | user | `{ baseRev, name?, fields, nudge, cheque?, ready? }` | `{ template }`; `cheque` absent keeps the stored one; `ready: true` marks it ready in the same write; a changed cheque (bank, size or placement) without `ready: true` clears ready, other changes keep it; `409 { error: "conflict", current: { rev, updatedAt, updatedBy } }` |
 | DELETE | `/api/templates/:id` | user | - | `{ ok }` (also deletes photo and previous version) |
 | POST | `/api/templates/:id/revert` | user | `{ baseRev? }` | `{ template }` (restores `.prev`, audits `user.reverted_admin_change`); with `baseRev`, `409 { error: "conflict", current }` when the stored revision differs (a save made in another tab is not replaced without warning). The page always sends it. |
 | POST | `/api/templates/:id/ack` | user | `{}` | `{ ok }` (sets `origin.ack = true`, hides the banner everywhere) |
+| POST | `/api/templates/:id/ready` | user | `{}` | `{ ok }`; sets `ready: true` in the template file only (no `rev` change, index untouched); already ready (legacy templates count as ready) writes nothing; unknown id 404 |
 | GET | `/api/templates/:id/photo` | user | - | `{ mime, data }` or 404 |
 | PUT | `/api/templates/:id/photo` | user | `{ data }` (base64 JPEG) | `{ ok, bytes }`; sets `photoOnline: true` |
 | DELETE | `/api/templates/:id/photo` | user | - | `{ ok }`; sets `photoOnline: false` |
@@ -1173,8 +1247,11 @@ and answers `401 { error: "bad_password" }`.
 Conflict rule: the server reads the template fresh and compares `rev` with
 `baseRev`; the write uses `ifMatch`. Either mismatch gives 409. Every
 successful save that writes increments `rev`; a user save identical to the
-stored template (same name, positions and nudge, no unseen admin tag) writes
-nothing and returns the template unchanged. Duplicate names give
+stored template (same name, positions, widths, nudge, cheque and ready flag,
+no unseen admin tag; compared with the normalised template, 6.3.5) writes
+nothing and returns the template unchanged. A changed cheque counts as a
+position change for the admin badge rule (6.3.4). Template routes that read
+or write positions need `X-Layout: 2` (7.3, `409 reload_required`). Duplicate names give
 `409 { error: "name_taken" }`. More than 20 templates gives
 `409 { error: "template_limit" }`. Ids not belonging to the session user
 give 404 (the user id always comes from the session).
@@ -1222,7 +1299,7 @@ failure, to protect the write budget.
 | GET | `/api/admin/support/:uid/templates/:tid` | admin + support for `:uid` (cookie and server copy match, user active; else `403 support_not_started` or `409 invalid_state`) | - | `{ template }`; audits `support.viewed_template` once per support session and template, and only while the content write budget and the admin's share allow; `reads` limit, the first (audited) view also takes one `writes` step (8.3.1) |
 | GET | `/api/admin/support/:uid/templates/:tid/photo` | same | - | `{ mime, data }`; `403 photo_not_allowed` unless `perms.photo`; audits `support.viewed_photo` (once per session and template, same rules as above) |
 | PUT | `/api/admin/support/:uid/templates/:tid/photo` | same + `perms.photo` | `{ data, note? }` | `{ ok }`; audits `support.replaced_photo`; `409 photo_not_online` when the user keeps the photo on their device only; the write is conditional on the template record just read (ifMatch on its etag), so a change by the user in between (for example switching to "this device only") answers `409 conflict`, the admin's photo is removed again (or the earlier one put back) and `photoOnline` is never turned back on |
-| POST | `/api/admin/support/:uid/templates/:tid/save` | same + `perms.editPositions` | `{ mode: "new" | "overwrite", confirmOverwrite?, baseRev, fields, nudge, name?, note? }` | `{ template }`; see below |
+| POST | `/api/admin/support/:uid/templates/:tid/save` | same + `perms.editPositions` | `{ mode: "new" | "overwrite", confirmOverwrite?, baseRev, fields, nudge, cheque?, name?, note? }` | `{ template }`; see below |
 | GET | `/api/admin/audit` | admin | query `user`, `action`, `days` (1-365, default 30), `cursor` | `{ items, cursor }`, 20 per page, newest first |
 
 Support save rules:
@@ -1235,9 +1312,29 @@ Support save rules:
   the current version to `.prev.enc` with `keptUntil = now + 30 days`
   (replacing any older `.prev`), saves the new values with
   `origin = { kind: "edited", ... }`, sets `prevUntil` in the index.
-* `changed` lists the field keys whose values differ from the source
-  template (`date`, `payee`, `words1`, `words2`, `figures`, `nudge`);
-  `detail` in the audit says e.g. `Amount X 136.5 → 134.5`.
+* `cheque` absent keeps the source template's cheque. An overwrite keeps
+  `ready` unless the cheque changed (then false); a new version starts with
+  `ready: false`. The admin never sets ready (it is not a body field).
+* `changed` lists the keys whose values differ from the source template
+  (`date`, `payee`, `words1`, `words2`, `figures`, `nudge`, `cheque`; a
+  field differs in `x`, `y`, `w` or `pt`); `detail` in the audit says e.g.
+  `Amount X 14 cm → 13.8 cm`, `Date width 5.2 cm → 4.9 cm`,
+  `Cheque Emirates NBD 19.5 × 9.5 cm, middle → Other bank 18 × 8.5 cm, right`
+  (cm, see 6.3.9). A cheque change needs `perms.editPositions` like the
+  positions, and sets `cheque` in `origin.changed`; the user's setup card
+  marks step 1 "changed by admin".
+* Support view (`public/js/admin/support.js`): a "Cheque" block above the
+  positions with the bank (choosing Emirates NBD fills 19.5 × 9.5 cm; the
+  positions are not replaced), width and height in cm (one decimal, − / +,
+  10-21 and 5-12 cm), the placement pictures (`placePicker` from
+  `app/setup.js`, never mirrored) and the read-only line "Printer ready:
+  Yes / Not yet"; the positions table shows X, Y and Width in cm with two
+  decimals (`shownCm` / `storedFromCm` from `positions.js`, only the box
+  typed in is read, so untouched stored values are never re-rounded), size
+  in pt, and the shift in cm (±2.5 cm). The preview follows the edited
+  cheque (`setGeometry`). The save body always carries `cheque`.
+* The GET template and the save need `X-Layout: 2` (7.3); the GET answers
+  the normalised template (6.3.5) and writes nothing to it.
 * Each save appends to `activity/<uid>.enc` and the audit log. The first
   change in a support session sends one `support_change` email to the user
   (template name and note) and sets `notified` in the server copy of the
@@ -1272,6 +1369,7 @@ keeps `sup` while the workspace is used.
 | GET | `/api/admin/workspace/me` | - | `{ id: workspaceId, email, name, perms: { editPositions: true, photo: true }, sessions: [], activityUnread: 0, saveAllowance, workspace: true, sessionEndsAt, idleEndsAt }` (`reads` limit) |
 | GET, POST | `/api/admin/workspace/templates` | as 9.4 | as 9.4 |
 | GET, PUT, DELETE | `/api/admin/workspace/templates/:id` | as 9.4 | as 9.4 |
+| POST | `/api/admin/workspace/templates/:id/ready` | as 9.4 | as 9.4 |
 | GET, PUT, DELETE | `/api/admin/workspace/templates/:id/photo` | as 9.4 | as 9.4 |
 
 The template and photo routes are the 9.4 handlers registered a second
@@ -1698,7 +1796,7 @@ web font is loaded (12.5).
 | `/request` | `request.html` | request access and the identical confirmation | 11.5 |
 | `/setup` | `setup.html` | email → code → password, then signed in | 11.6 |
 | `/reset` | `reset.html` | email → code → new password → done | 11.7 |
-| `/app` | `app.html` | main app; `#templates` list; `#cheques` cheque records; `#profile` profile and settings | 11.8-11.11, 11.17 |
+| `/app` | `app.html` | main app; `#templates` list; `#cheques` cheque records; `#profile` profile and settings; `#setup/measure` (Measure my cheque wizard) and `#setup/adjust` (move all the text) in `view-setup`; `#guide` Printing guide (menu: Help, after Admin activity) | 11.8-11.11, 11.17 |
 | `/admin` | `admin.html` | admin sign-in (password, then authenticator or recovery code), forgot password; console with `#users`, `#support`, `#analytics`, `#audit`, `#profile`, `#sender/<id>` (email sender of one user) | 11.4, 11.12-11.15, 11.17 |
 | `/admin/setup` | `admin-setup.html` | one-time authenticator setup with QR and recovery codes | 11.16 |
 | `/admin/workspace` | `app.html` (rewrite) | the admin's own workspace (9.8): the main app with the admin's templates, photos and cheque records, under the admin sign-in | - |
@@ -1747,27 +1845,55 @@ Rules for all page code:
   (there is no "Delete my account") before the page starts, and shows a
   plain banner itself if `workspace.js` cannot be loaded. A `401` shows the signed-out
   notice with "Sign in again" pointing to `/admin`; typed data stays.
+* The `#setup/...` and `#guide` views and the "Get your printer ready" card
+  work the same on `/admin/workspace` (the admin's own templates).
 
 ### 12.3 Main app modules (`public/js/app/`)
 
 * `cheque.js`: the V1 engine as a module. Constants and functions copied
   exactly (`DEFAULT_FIELDS` with widths, `SCAN_DX = 3.45`, `SCAN_DY = 0.15`,
-  `CHEQUE_ON_PAGE_X = 10.55`, `CHEQUE_ON_PAGE_Y = 0.35`, `PT = 11`, `PT_MM`,
+  `CHEQUE_ON_PAGE_X = 10.55`, `CHEQUE_ON_PAGE_Y = 0.35` (the V1 page offset, `LEGACY_PAGE`), `PT = 11`, `PT_MM`,
   `validPt`, `widthMM`, `fitPt`, `splitTwoLines`, `render(sample)` logic,
   calibration crosses at 20/20 and 175/75 mm, corner marks, `figures()` with
   `**` stars, `ddmmyyyy()` producing `DD-MM-YYYY`). Rendering uses DOM and
   CSSOM only (the V1 `innerHTML` in `cross()` becomes DOM building with CSS
-  classes).
+  classes). Additions for cheque setup: each field's width is its stored
+  `w` (else the V1 width); `splitTwoLines(text, pt, measure, width)` takes
+  the words1 width; `crossesFor(cheque)` puts the crosses 20 mm from the
+  top-left and bottom-right corners (195 × 95 gives 20/20 and 175/75);
+  `testPageLayout(cheque)` (pure) and the test page DOM (13);
+  `createCheque(...).setGeometry(cheque)` sets `--cx`, `--cy`, `--cw`,
+  `--ch` and the `is-plain` class (another bank: no Emirates NBD image).
+  The engine never reads the page language: the test page wording comes
+  from `main.js` (`testText`).
 * `words.js`: `toWords`, `under1000`, `parseAmount`, `amountWords` exactly as
   V1 (Dirham/Dirhams, Fils, "Only"), `amountWordsFor(a, lang)` (Arabic words
   for Arabic, see 13.1), plus the "Edit amount in words" logic.
 * `positions.js`: the Text positions table (locked by default, unlock tick,
-  "(changed)" marks, Reset to template), V1 coordinates shown as field value
-  plus `SCAN_DX/SCAN_DY`; on phones one card per item with − / + steppers
-  (0.5 mm per tap, 0.25 pt for size).
-* `templates.js`: template bar (select, Save to "<name>", Save as copy…),
-  My templates view (Use, Rename, Delete with confirm dialog, Revert admin
-  change, + New from standard layout), the admin badge and banner, the
+  "(changed)" marks, Reset to template): Across (X), Down (Y) and Width in
+  **cm with two decimals** (`step` 0.01), text size in pt. X and Y are shown
+  as field value plus `SCAN_DX/SCAN_DY` (`formatCm(stored + offset, 2)`),
+  the width as stored. Typing is read with `parseCm` and the offset taken
+  off; the model changes only on a usable typed value, so a stored value
+  that is never touched is saved exactly as it was (never re-rounded to the
+  0.01 cm shown). On phones one card per item with − / + steppers for X, Y
+  and Width (0.5 mm per tap, shown as 0.05 cm; 0.25 pt for size). The shift
+  (`#nx`, `#ny`) is in cm too (two decimals, ±2.5 cm). Range messages
+  (X and Y ends rounded inward to 0.01 cm, so both numbers are accepted),
+  phone values and the change summary of the conflict dialog
+  (`describeEdits`, e.g. `Date Y 2.63 cm → 2.58 cm`, 0.001 cm when two
+  values look the same at 0.01 cm) are in cm. The exports `OFF`, `r2`,
+  `rangeText`, `snapshot`, `describeEdits` and `nudgeRangeText` keep their
+  signatures for the admin support page.
+* `templates.js`: template bar (select, Save to "<name>", Save as copy…;
+  with no template "Set up my cheque" brings the setup card's step 1 into
+  view), My templates view (Use, Rename, Delete with confirm dialog, Revert
+  admin change, "+ New template" which first asks the bank: Emirates NBD
+  creates the standard layout after a name dialog, Other bank opens the
+  wizard for a new template), `saveLayout(layout, { msgEl })` (one write:
+  PUT on the open template, POST when none is open or with `asNew`; a
+  failed POST puts the positions on screen back), `markReady({ msgEl })`,
+  `view()` (state of the bar), the admin badge and banner, the
   conflict dialog (Keep editing, focused first / Save mine as a copy /
   Reload their version; Esc = Keep editing),
   unsaved position drafts kept in `localStorage` per template until saved.
@@ -1785,12 +1911,62 @@ Rules for all page code:
   is written to the device first). An account copy opened on a device
   without its own copy is shown from memory only and never written to
   IndexedDB, so nothing of it stays on a shared computer. The photo is shown as the cheque
-  background through an object URL (`blob:`), stretched to 195 × 95 mm; with
+  background through an object URL (`blob:`), stretched to the cheque size (`--cw` × `--ch`, 195 × 95 mm by default); with
   no photo the standard image `assets/cheque-enbd.jpg` is used at
   `SCAN_DX/SCAN_DY`, 188.1 × 94.7 mm, exactly as V1. Photos never print.
 * `profile.js`, `banners.js`, `offline.js`, `main.js` (wires everything,
-  hash views `#templates`, `#cheques` and `#profile`; no `#profile` on the
-  workspace page).
+  hash views `#templates`, `#cheques`, `#profile`, `#setup/...` and
+  `#guide`; no `#profile` on the workspace page; the date field starts at
+  today on every load; Ctrl+Enter / Cmd+Enter prints from the print view
+  when no dialog is open, `aria-keyshortcuts="Control+Enter Meta+Enter"` on
+  Print cheque, the hint names Cmd+Enter on a Mac; the page's Test print
+  goes through `setup.testPrint()`, so while the template is not ready the
+  card asks "Does the text line up?" afterwards; leaving the wizard with
+  typed measures asks first).
+* `setup.js` (cheque setup, loaded with the page): the "Get your printer
+  ready" card between the template bar and the form (`setupState`: hidden
+  while templates load or could not be loaded; three steps Choose your
+  cheque / Choose where it goes in the printer / Print a test page; one line "✓ Printer ready · Re-check"
+  once the template is ready; Re-check is local only). Step 1: Emirates NBD
+  (asks first on an Other bank template, since it replaces the positions)
+  or Measure my cheque; with no template either creates one named
+  "My cheque" (no name dialog). Step 2: the placement picker (three A4
+  pictures, physical order Left side / Middle / Right side, a radio group;
+  in the card arrow keys move and Space, Enter or a click saves, in the
+  wizard arrow keys also pick; the small pictures carry no words). A cheque
+  change from the card saves the whole layout, so with unsaved position or
+  shift edits it asks first ("Save all"). A failed `saveLayout` puts the
+  positions, shift and cheque on screen back, unless the conflict dialog
+  opened another template. Step 3: Print a test, then after
+  `afterprint` the check list, the scale note, the tip and "Does the text
+  line up?": "Yes, it's ready" (`markReady`) or "Not quite" (`#setup/adjust`).
+  Write buttons are `aria-disabled` while writing is not possible. The
+  wizard (`#setup/measure`): seven screens (size; date box; Pay line;
+  amount in words lines 1 and 2; amount box; placement), cm inputs with one
+  decimal and −/+ (`numberField`, `withSpinButtons`, step 0.1, rounded to
+  0.1 cm on change), the animated picture with the live preview, errors
+  (`checkMeasures`) block Next and focus the first bad input, edge
+  warnings do not; values in memory only; "Save measurements" is one save
+  (`finishLayout`: `bank: 'other'`, measured positions and widths, every size
+  auto, shift kept; a new template starts at no shift). The adjust screen:
+  the preview, four physical arrows moving the shift 1 mm (`moveNudge`,
+  stops at ±2.5 cm), "Print test again", and a link to Text positions.
+* `setup-art.js`: the pictures as SVG built with `lib/svg.js` (`svg()`
+  refuses `style` and `on*`, text through `textContent`): `chequeArt`,
+  `a4Art`, `printSettingsArt`, `testPageArt`; viewBox in mm, `role="img"` with a
+  translated label and `<title>`; animations are CSS classes (`.art-dim`,
+  `.art-area--on`, `.art-ruler`, `.art-feed`) stopped under
+  `prefers-reduced-motion`.
+* `print-help.js`: before the first print (test or cheque) on a device and
+  account, a dialog with the print window picture and Paper A4, Scale 100% /
+  Default, Margins None, Headers and footers off; "Open the print window"
+  prints (the browser's print window always opens), Cancel prints nothing.
+  Afterwards a one-line expandable reminder under the print buttons.
+  `isPrintShortcut` (pure).
+* `guide.js` (loaded with `import()` when `#guide` is opened): the Printing
+  guide, one column for a phone at the printer, read only: choose the
+  cheque, put the paper in (placement pictures), test on plain A4 (test
+  page picture), print window settings, print and sign.
 * `lib/mail-sender.js`: `createMailSenderPanel({ root, base, owner })`, the
   "Email sender" card used on the profile (`/api/me/mail-sender`), in the
   admin console under a user (`#sender/<id>`, `admin/sender.js`, changes
@@ -1855,11 +2031,12 @@ under 600 px; charts scroll sideways on phones).
 
 | Key | Where | Content |
 | --- | --- | --- |
-| `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1; a saved record is sent only from the record dialog and is not stored on the device) |
+| `fmc.lastInput.v1` | localStorage | last date, beneficiary, amount (device only, as V1; a saved record is sent only from the record dialog and is not stored on the device); only the beneficiary and amount are restored, the date starts at today on every load |
+| `fmc.<tag>.printHelp.v1` | localStorage | `1` once the print settings card was seen on this device by this account (later prints show the one-line reminder) |
 | `fmc.printToggles.v1` | localStorage | Print the date / beneficiary / amount ticks |
 | `fmc.customWords.v1` | localStorage | edited amount in words for the current amount and language (`{ amount, text, lang }`; no `lang` means English) |
 | `fmc.<tag>.activeTemplate.v1` | localStorage | id of the template in use |
-| `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions and nudge |
+| `fmc.<tag>.draft.<templateId>` | localStorage | unsaved positions, widths and nudge, `{ lv: 2, fields, nudge, baseRev, at }`; a draft without `lv` (made before cheque setup) gets `LEGACY_SHIFT` added to its nudge and the template's widths when restored (`upgradeDraft`) |
 | `fmc.<tag>.prints.v1` | localStorage | completed print dialogs not yet reported: `{ "yyyy-mm-dd": { r, t } }`, at most 7 days (9.9) |
 | `fillmycheque/photos` | IndexedDB | photos picked on this device, per template, with `owner = <tag>` |
 | `fmc.lang.v1` | localStorage | the language picked with the switcher (12.5) |
@@ -1952,6 +2129,10 @@ formal). The list, the browser match and the plural rules are in
   ("3 min", "2 h") are counted plurals, so Arabic numbers agree with the
   noun, and no unit is abbreviated to one letter (in the UAE "د" reads as
   dirham).
+* **Pictures** (cheque, A4 page, placement, print window, test page) and the
+  adjust arrows are physical and never mirrored: their wrappers are
+  `dir="ltr"` with `direction: ltr; unicode-bidi: isolate`, Left is always the
+  paper's left; only their labels are translated (`سم` for cm).
 * **Printed cheque**: with Arabic selected the amount in words, the test
   print's sample beneficiary and the grey placeholders are Arabic (13);
   date, beneficiary and figures print the same in both languages.
@@ -1973,14 +2154,41 @@ have the same keys, placeholders and plural forms.
 
 * `@page { size: A4 portrait; margin: 0; }`; only the preview prints; the
   sheet becomes 210 × 297 mm fixed at 0,0; the cheque is placed at
-  `--cx`/`--cy` = `CHEQUE_ON_PAGE_X`/`CHEQUE_ON_PAGE_Y` mm; the background
+  `--cx`/`--cy` = the cheque's place on the page, `chequeOnPage(cheque)` from
+  `shared/cheque-geometry.js` (Middle `(210 - w) / 2`, Right `210 - w`, Left
+  0; top at 0), set by `setGeometry` whenever a template is applied (legacy
+  templates carry the old 10.55 / 0.35 mm offset in their shift, 6.3.5, so
+  they print on the same spot); the background
   photo is removed when printing; text is Arial bold, black, `line-height: 1`;
   baseline placement `top = y + SCAN_DY - pt * PT_MM * 0.78 + nudge.y`.
+* The cheque's size comes from the template: `--cw`/`--ch` size `#cheque`
+  on paper and `#sheet`, `#cheque`, the photo and the phone scaling
+  (`.sheet-fit`) on screen (default 195 × 95 mm). Each field fits its text
+  into its stored width (6.3.5; V1 widths when absent), so the text fits
+  each bank's boxes.
+* **Legacy invariant**: for a template stored before cheque setup with
+  shift `n`, every printed item lands where it did:
+  `10.55 + f.x + 3.45 + n.x` before, `7.5 + f.x + 3.45 + round2(n.x + 3.05)`
+  now (and `0.35 + ... + n.y` against `0 + ... + round2(n.y + 0.35)`), equal
+  to within 1e-9 mm in English and Arabic (`rightMm` too), tested in
+  `test/print-placement.test.js`. Only the dashed outline and crosses of the
+  test print, which follow the cheque, sit 3.05 mm left / 0.35 mm up of
+  where V1 drew them.
 * Auto text size starts at 11 pt and shrinks to fit (`fitPt`); amount in
   words prefers one line down to 8 pt, then wraps onto line 2 (V1 algorithm
   unchanged); a fixed size wraps at that size.
-* Test print shows the calibration crosses and a dashed outline, using
-  sample values when fields are empty.
+* Test print (`body.guide`) is made for plain A4: the dashed outline of the
+  cheque at its placement and size, sample values when fields are empty,
+  the crosses, and a `.testpage` layer (shown on paper only) built by
+  `render({ sample: true })` in page mm from `testPageLayout(cheque)`:
+  "↑ Top edge of the cheque: goes into the printer first" centred 4 mm under
+  the outline; a 0.3 mm scale line from x = 55 to 155 mm (exactly 10 cm) at
+  `min(cy + h + 25, 270)` mm with ticks every 1 cm (3 mm, 5 mm at the ends),
+  "0" and "10 cm" under the ends and "Measure me: must be exactly 10 cm"
+  above it; then the printed steps and the "Line not 10 cm? The print was
+  scaled" note, in the page language (`dir`/`lang` attributes on the
+  blocks, positions physical). Lines are borders, so they print without
+  the browser's background graphics. A normal render removes the layer.
 * Print validation messages are V1's ("Nothing is ticked to print…",
   "Please fill in … first (or untick it).", "Click ✓ in the amount-in-words
   box to apply your edit first…").
@@ -2089,6 +2297,7 @@ where it is implemented.
 | S31 | Print reports bounded: same-origin, session-bound, `reports` limiter (6 an hour, 10 a day), strict body (`days` of at most 7 recent days, counts 0-20), at most 50 prints per account and day stored, immediate flushes at most 2 a day per account and charged to its monthly allowance, stopped at 70 % of the write budget; workspace reports never extend the admin idle time | prints, usage, user-limit, admin-guard |
 | S33 | Own email sender: only Apps Script web app URLs, manual redirects limited to `script.googleusercontent.com`, 8 KB replies (no SSRF); the served script sends only to the account's address (`FIXED_TO`); per-account random secret stored encrypted in the account record, shown once, never logged; same HMAC protocol as the default relay; activation only after a test code sent through the new sender is typed back (10 min, 5 tries, 5 tests a day, `sender` limiter, content budget); no fallback once active; switching back always possible for the user and, with a fresh authenticator code, for the admin; an email change resets it; changes audited and shown to the user when the admin made them; nothing stored outside the account record | mail-sender (repo, routes), user-mail, relay-client, deliver, Code.gs, admin-users |
 | S32 | Cheque records: sent only after the user confirms "Save record" after a real print; stored encrypted (path-bound envelope) in one file per owner and reachable only by that owner (user or admin workspace, 404 otherwise); strict input checks; content writes with the per-account allowance; no audit or activity copies; the due index holds ids and dates only; records and index entries deleted with the account and swept as orphans; reminders only for Scheduled records, each stage at most once (claimed before sending), at most 25 non-priority emails per run so the relay's reserve stays for security notices | cheques (shared, repo, routes), cheque-due, cron, user-data, record-prompt |
+| S34 | Cheque setup: strict validation of the new data (cheque `bank`/`place` enums, size 100-210 x 50-120 mm, widths 5-210 mm, shift ±25 mm, boolean `ready`; unknown body fields refused); legacy templates normalised on read after decryption and before any use, a malformed stored template still refused, no write on any read path; `X-Layout: 2` gate (`409 reload_required`) so a page loaded before the change can neither print with the old offset nor save without `cheque` (a correctness gate, not authentication or CSRF protection); `/ready` behind the user guard, same-origin check, write limiter and content budget, idempotent; the admin cannot mark a user's template ready and cheque changes need `editPositions`, are audited and marked for the user; pictures built with `svg()` (no `style`/`on*` attributes, text through `textContent`), animations in CSS only, CSP unchanged | cheque-geometry, validate, templates (repo, routes), guards, admin-support, svg, setup-art |
 
 ### 14.1 Security headers (`vercel.json`, all paths)
 

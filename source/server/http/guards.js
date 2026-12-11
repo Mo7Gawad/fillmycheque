@@ -43,3 +43,19 @@ export function rejectUnknownFields(body, allowed) {
 export function invalidInput(field) {
   throw new HttpError(400, 'invalid_input', { field });
 }
+
+/** Layout version the current pages send in the X-Layout header. */
+export const LAYOUT_VERSION = '2';
+
+/**
+ * Refuses template reads and writes from a page loaded before the cheque
+ * setup layout (SPEC 7.3): such a page would print the shift at the old
+ * page offset and save without the cheque. Throws 409 reload_required
+ * unless the X-Layout header is exactly "2". A correctness gate for stale
+ * pages, not a security control.
+ * @param {{ req: import('node:http').IncomingMessage }} ctx
+ */
+export function requireLayout(ctx) {
+  const value = ctx.req && ctx.req.headers ? ctx.req.headers['x-layout'] : undefined;
+  if (value !== LAYOUT_VERSION) throw new HttpError(409, 'reload_required');
+}

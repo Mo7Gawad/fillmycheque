@@ -6,26 +6,42 @@
 import { addUser, api, makeAuthApp, signIn } from './auth.js';
 
 /**
- * Standard field positions (V1 layout, mm from the scan's top-left).
- * @returns {Record<string, { x: number, y: number, pt: number|null }>}
+ * Standard field positions (V1 layout, mm from the scan's top-left) with
+ * the V1 widths.
+ * @returns {Record<string, { x: number, y: number, w: number, pt: number|null }>}
  */
 export function sampleFields() {
   return {
-    date: { x: 120.0, y: 26.1, pt: null },
-    payee: { x: 18.5, y: 35.6, pt: null },
-    words1: { x: 14.5, y: 45.6, pt: null },
-    words2: { x: 3.5, y: 55.6, pt: null },
-    figures: { x: 136.5, y: 54.4, pt: null }
+    date: { x: 120.0, y: 26.1, w: 52, pt: null },
+    payee: { x: 18.5, y: 35.6, w: 144, pt: null },
+    words1: { x: 14.5, y: 45.6, w: 96, pt: null },
+    words2: { x: 3.5, y: 55.6, w: 113, pt: null },
+    figures: { x: 136.5, y: 54.4, w: 37, pt: null }
   };
+}
+
+/**
+ * The same positions as stored before widths existed (template version 1).
+ * @returns {Record<string, { x: number, y: number, pt: number|null }>}
+ */
+export function legacyFields() {
+  const out = {};
+  for (const [k, f] of Object.entries(sampleFields())) out[k] = { x: f.x, y: f.y, pt: f.pt };
+  return out;
+}
+
+/** The standard cheque: Emirates NBD, 195 x 95 mm, Middle. */
+export function standardCheque() {
+  return { bank: 'enbd', w: 195, h: 95, place: 'middle' };
 }
 
 /**
  * A valid create body.
  * @param {string} [name]
- * @returns {{ name: string, fields: object, nudge: { x: number, y: number } }}
+ * @returns {{ name: string, fields: object, nudge: { x: number, y: number }, cheque: object }}
  */
 export function newTemplateBody(name = 'Home – Epson') {
-  return { name, fields: sampleFields(), nudge: { x: 0, y: 0 } };
+  return { name, fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque: standardCheque() };
 }
 
 /**

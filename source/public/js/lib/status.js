@@ -77,6 +77,8 @@ export function describeError(err, context = {}) {
       return message('neutral', 'err.offline');
     case 'service_paused':
       return message('warn', 'err.servicePaused');
+    case 'reload_required':
+      return message('warn', 'err.reload_required');
     case 'signed_out':
       return message('warn', 'err.signedOut');
     case 'flow_expired':

@@ -9,8 +9,9 @@ import { clear, h } from '../lib/dom.js';
 import { formatDate, formatMinutes } from '../lib/format.js';
 import { onLangChange, t, tParts } from '../lib/i18n.js';
 import { clearStatus, describeError, showError, showStatus } from '../lib/status.js';
+import { LEGACY_SHIFT, STANDARD_CHEQUE, enbdFields, fieldWidth, round2, validCheque } from '../shared/cheque-geometry.js';
 import { LIMITS } from '../shared/limits.js';
-import { DEFAULT_FIELDS, FIELD_KEYS } from './cheque.js';
+import { FIELD_KEYS } from './cheque.js';
 import { activeKey, draftKey as scopedDraftKey } from './device-data.js';
 import { paths } from './endpoints.js';
 import * as photoDb from './photo-db.js';
@@ -86,11 +87,18 @@ export function freeName(wanted, items) {
   return wanted;
 }
 
-function standardPositions() {
-  const fields = {};
-  for (const k of FIELD_KEYS) fields[k] = { x: DEFAULT_FIELDS[k].x, y: DEFAULT_FIELDS[k].y, pt: null };
-  return { fields, nudge: { x: 0, y: 0 } };
+/**
+ * The standard layout: the Emirates NBD cheque at the Middle of the page,
+ * its field positions and widths, no shift. Used for new templates and
+ * whenever no template is open (it prints at the true Middle).
+ * @returns {{ cheque: object, fields: object, nudge: { x: number, y: number }, ready: boolean }}
+ */
+export function standardLayout() {
+  return { cheque: { ...STANDARD_CHEQUE }, fields: enbdFields(), nudge: { x: 0, y: 0 }, ready: false };
 }
+
+/** Version of the drafts this page stores (lv 2: shift and widths of the cheque setup layout). */
+export const DRAFT_LAYOUT = 2;
 
 function readJson(storage, key) {
   try {
@@ -100,10 +108,43 @@ function readJson(storage, key) {
   }
 }
 
-function validDraft(d) {
+/**
+ * True when a stored draft has the shape this page can restore (each field
+ * x, y and an optional finite width; the shift; the base revision).
+ * @param {unknown} d
+ * @returns {boolean}
+ */
+export function validDraft(d) {
   if (!d || typeof d !== 'object' || !d.fields || !d.nudge || !Number.isInteger(d.baseRev)) return false;
-  return FIELD_KEYS.every((k) => d.fields[k] && Number.isFinite(d.fields[k].x) && Number.isFinite(d.fields[k].y)) &&
+  return FIELD_KEYS.every((k) => d.fields[k] && Number.isFinite(d.fields[k].x) && Number.isFinite(d.fields[k].y) &&
+    (d.fields[k].w === undefined || Number.isFinite(d.fields[k].w))) &&
     Number.isFinite(d.nudge.x) && Number.isFinite(d.nudge.y);
+}
+
+/**
+ * Brings a draft kept on this device to the current layout. A draft
+ * without `lv` was made before cheque setup, when every template was a
+ * legacy one printed at the old page offset: its shift gets the same
+ * LEGACY_SHIFT the server adds to the template, and missing widths come
+ * from the template. A current draft is returned unchanged.
+ * @param {{ fields: object, nudge: { x: number, y: number }, baseRev: number, lv?: number }} draft
+ * @param {{ fields: object }} template the template as the server sent it
+ * @returns {object}
+ */
+export function upgradeDraft(draft, template) {
+  if (draft.lv === DRAFT_LAYOUT) return draft;
+  const fields = {};
+  for (const k of FIELD_KEYS) {
+    const f = draft.fields[k];
+    const w = f.w === undefined && template.fields[k] ? template.fields[k].w : f.w;
+    fields[k] = { ...f, w: fieldWidth(k, w) };
+  }
+  return {
+    ...draft,
+    lv: DRAFT_LAYOUT,
+    fields,
+    nudge: { x: round2(draft.nudge.x + LEGACY_SHIFT.x), y: round2(draft.nudge.y + LEGACY_SHIFT.y) }
+  };
 }
 
 /**
@@ -156,7 +197,8 @@ export async function promptName(opts) {
  * Template manager for the app page.
  * @param {object} deps
  * @param {Record<string, HTMLElement>} deps.els template bar, positions footer and list elements
- * @param {{ fields: object, nudge: object }} deps.model positions being edited (changed in place)
+ * @param {{ fields: object, nudge: object, cheque: object, ready: boolean }} deps.model positions being
+ *   edited (changed in place), with the open template's cheque and ready flag
  * @param {object} deps.positions positions editor (fill, setBase, setAdminChanged)
  * @param {object} deps.photos photo card (setTemplate, refreshState)
  * @param {object} deps.banners banner area
@@ -166,6 +208,10 @@ export async function promptName(opts) {
  * @param {() => void} deps.testPrint runs a test print
  * @param {() => string} [deps.userTag] tag of the signed-in account (scopes device keys)
  * @param {Storage} [deps.storage]
+ * @param {(view: 'loading'|'empty'|'error'|'main') => void} [deps.onView] the template bar changed state
+ * @param {() => void} [deps.onStart] "Set up my cheque" in the empty template bar
+ * @param {() => Promise<'enbd'|'other'|null>} [deps.chooseBank] asks which bank a new template is for
+ * @param {() => void} [deps.onMeasureNew] opens the measure wizard for a new template
  */
 export function createTemplates(deps) {
   const { els, model, positions, photos, banners } = deps;
@@ -175,12 +221,13 @@ export function createTemplates(deps) {
     items: [],
     activeId: null,
     template: null,
-    base: standardPositions(),
+    base: standardLayout(),
     baseRev: null,
     saving: false
   };
   let openSeq = 0;
   let lastSaved = null;
+  let currentView = 'loading';
 
   const item = (id) => state.items.find((i) => i.id === id) || null;
   const activeItem = () => item(state.activeId);
@@ -211,11 +258,13 @@ export function createTemplates(deps) {
 
   // ---------- Template bar ----------
   function setView(view) {
+    currentView = view;
     els.loading.hidden = view !== 'loading';
     els.loading.setAttribute('aria-busy', view === 'loading' ? 'true' : 'false');
     els.empty.hidden = view !== 'empty';
     els.error.hidden = view !== 'error';
     els.main.hidden = view !== 'main';
+    if (deps.onView) deps.onView(view);
   }
 
   function fillSelect() {
@@ -270,15 +319,26 @@ export function createTemplates(deps) {
     if (!state.activeId || state.baseRev === null) return;
     if (dirty()) {
       const snap = snapshot(model);
-      storage.setItem(draftKey(state.activeId), JSON.stringify({ ...snap, baseRev: state.baseRev, at: new Date().toISOString() }));
+      storage.setItem(draftKey(state.activeId), JSON.stringify({
+        lv: DRAFT_LAYOUT, ...snap, baseRev: state.baseRev, at: new Date().toISOString()
+      }));
     } else storage.removeItem(draftKey(state.activeId));
   }
 
   // ---------- Applying a template ----------
   function applyPositions(p) {
-    for (const k of FIELD_KEYS) model.fields[k] = { x: +p.fields[k].x, y: +p.fields[k].y, pt: p.fields[k].pt ?? null };
+    for (const k of FIELD_KEYS) {
+      const f = p.fields[k];
+      model.fields[k] = { x: +f.x, y: +f.y, w: fieldWidth(k, f.w), pt: f.pt ?? null };
+    }
     model.nudge.x = +p.nudge.x || 0;
     model.nudge.y = +p.nudge.y || 0;
+  }
+
+  // The cheque and ready flag of the open template (or the standard layout).
+  function applyCheque(tpl) {
+    model.cheque = validCheque(tpl.cheque) || { ...STANDARD_CHEQUE };
+    model.ready = tpl.ready === true;
   }
 
   function mergeItem(tpl) {
@@ -295,10 +355,12 @@ export function createTemplates(deps) {
     mergeItem(tpl);
     state.base = { fields: tpl.fields, nudge: tpl.nudge };
     state.baseRev = tpl.rev;
+    applyCheque(tpl);
     applyPositions(tpl);
     banners.remove('draft');
-    const draft = useDraft ? readJson(storage, draftKey(tpl.id)) : null;
-    if (draft && validDraft(draft) && !samePositions(draft, tpl)) {
+    const stored = useDraft ? readJson(storage, draftKey(tpl.id)) : null;
+    const draft = stored && validDraft(stored) ? upgradeDraft(stored, tpl) : null;
+    if (draft && !samePositions(draft, tpl)) {
       applyPositions(draft);
       state.baseRev = draft.baseRev;
       banners.set('draft', () => ({
@@ -322,9 +384,10 @@ export function createTemplates(deps) {
   function applyNone() {
     state.template = null;
     state.activeId = null;
-    state.base = standardPositions();
+    state.base = standardLayout();
     state.baseRev = null;
     storage.removeItem(activeStorageKey());
+    applyCheque(state.base);
     applyPositions(state.base);
     positions.setBase(state.base);
     positions.fill();
@@ -461,32 +524,134 @@ export function createTemplates(deps) {
     }
   }
 
-  async function save() {
+  // After a save answered: the saved template becomes the base.
+  function saved(template) {
+    storage.removeItem(draftKey(template.id));
+    state.template = template;
+    mergeItem(template);
+    state.base = { fields: template.fields, nudge: template.nudge };
+    state.baseRev = template.rev;
+    applyCheque(template);
+    positions.setBase(state.base);
+    positions.setAdminChanged(template.origin ? template.origin.changed : []);
+    banners.remove('draft');
+    refreshBanner();
+    renderList();
+    // The cheque (placement) may have changed with this save.
+    deps.onApplied();
+  }
+
+  /**
+   * Saves the open template with the given body parts on top of the
+   * positions being edited. Resolves with the saved template, or null when
+   * nothing was saved (the error is shown).
+   */
+  async function put(extra = {}, where = els.msg) {
     const it = activeItem();
-    if (!it || !dirty()) return;
+    if (!it) return null;
+    const snap = snapshot(model);
+    let out = null;
     await withSaving(async () => {
-      clearStatus(els.msg);
-      const snap = snapshot(model);
+      clearStatus(where);
       try {
-        const { template } = await api('PUT', paths.templates(it.id), { baseRev: state.baseRev, ...snap });
-        storage.removeItem(draftKey(it.id));
-        state.template = template;
-        mergeItem(template);
-        state.base = { fields: template.fields, nudge: template.nudge };
-        state.baseRev = template.rev;
-        positions.setBase(state.base);
-        positions.setAdminChanged(template.origin ? template.origin.changed : []);
-        banners.remove('draft');
-        showStatus(els.msg, 'ok', t('app.tpl.saved', { name: template.name }));
-        refreshBanner();
-        renderList();
+        const { template } = await api('PUT', paths.templates(it.id), {
+          baseRev: state.baseRev, ...snap, cheque: { ...model.cheque }, ...extra
+        });
+        saved(template);
+        out = template;
       } catch (err) {
         if (err.error === 'conflict') {
           state.saving = false;
           await conflict(err);
-        } else writeError(err);
+        } else writeError(err, where);
       }
     });
+    return out;
+  }
+
+  async function save() {
+    const it = activeItem();
+    if (!it || !dirty()) return;
+    const template = await put();
+    if (template) showStatus(els.msg, 'ok', t('app.tpl.saved', { name: template.name }));
+  }
+
+  /**
+   * Saves a whole layout (cheque, positions, shift) in one write: the open
+   * template is updated, or a new one is created when none is open. Used by
+   * the cheque setup screens. `ready: true` marks it ready in the same write;
+   * `asNew` always creates a new template (named like "My cheque 2").
+   * Errors are shown in `opts.msgEl` (default: the template bar).
+   * @param {{ cheque: object, fields?: object, nudge?: object, ready?: boolean, name?: string, asNew?: boolean }} layout
+   * @param {{ msgEl?: HTMLElement }} [opts]
+   * @returns {Promise<object|null>} the saved template, or null when nothing was saved
+   */
+  async function saveLayout(layout, opts = {}) {
+    const where = opts.msgEl || els.msg;
+    const cheque = validCheque(layout.cheque);
+    if (!cheque) throw new TypeError('saveLayout needs a valid cheque');
+    if (state.saving) return null;
+    const before = snapshot(model);
+    if (layout.fields) applyPositions({ fields: layout.fields, nudge: layout.nudge || model.nudge });
+    else if (layout.nudge) applyPositions({ fields: model.fields, nudge: layout.nudge });
+    const ready = layout.ready === true ? { ready: true } : {};
+    if (activeItem() && !layout.asNew) {
+      const prev = model.cheque;
+      const openTpl = state.template;
+      model.cheque = cheque;
+      const template = await put(ready, where);
+      // Nothing was saved: the layout on screen goes back to what it was,
+      // unless the conflict dialog opened another template (a copy, or the
+      // latest version), whose own layout is now on screen.
+      if (!template && state.template === openTpl) {
+        applyPositions(before);
+        model.cheque = prev;
+        positions.fill();
+        deps.onApplied();
+      }
+      return template;
+    }
+    let out = null;
+    await withSaving(async () => {
+      clearStatus(where);
+      const name = layout.name || freeName(t('app.tpl.defaultName'), state.items);
+      try {
+        const { template } = await api('POST', paths.templates(), { name, ...snapshot(model), cheque, ...ready });
+        state.loaded = true;
+        apply(template, { useDraft: false });
+        out = template;
+      } catch (err) {
+        // Nothing was created: the positions on screen go back to what they were.
+        applyPositions(before);
+        positions.fill();
+        deps.onApplied();
+        writeError(err, where);
+      }
+    });
+    return out;
+  }
+
+  /**
+   * Marks the open template "printer ready" (one write, none when it
+   * already is). Unsaved position edits are saved with it instead.
+   * Errors are shown in `opts.msgEl` (default: the template bar).
+   * @param {{ msgEl?: HTMLElement }} [opts]
+   * @returns {Promise<boolean>} true when the template is ready
+   */
+  async function markReady(opts = {}) {
+    const where = opts.msgEl || els.msg;
+    const it = activeItem();
+    if (!it) return false;
+    if (dirty()) return !!(await put({ ready: true }, where));
+    try {
+      await api('POST', paths.templates(it.id, 'ready'));
+    } catch (err) {
+      writeError(err, where);
+      return false;
+    }
+    model.ready = true;
+    if (state.template) state.template = { ...state.template, ready: true };
+    return true;
   }
 
   async function saveCopy() {
@@ -506,7 +671,10 @@ export function createTemplates(deps) {
       await withSaving(async () => {
         clearStatus(els.msg);
         try {
-          const { template } = await api('POST', paths.templates(), { name, ...snapshot(model) });
+          const { template } = await api('POST', paths.templates(), {
+            // A copy prints exactly like the original, so it keeps its ready flag.
+            name, ...snapshot(model), cheque: { ...model.cheque }, ready: model.ready === true
+          });
           if (it) storage.removeItem(draftKey(it.id));
           apply(template, { useDraft: false });
           showStatus(els.msg, 'ok', t('app.tpl.savedAs', { name: template.name }));
@@ -538,7 +706,8 @@ export function createTemplates(deps) {
       });
       if (!name) return;
       try {
-        const { template } = await api('POST', paths.templates(), { name, ...standardPositions() });
+        const { fields, nudge, cheque } = standardLayout();
+        const { template } = await api('POST', paths.templates(), { name, fields, nudge, cheque });
         state.loaded = true;
         apply(template, { useDraft: false });
         showStatus(els.msg, 'ok', t('app.tpl.created', { name: template.name }));
@@ -782,8 +951,19 @@ export function createTemplates(deps) {
   els.copyBtn.addEventListener('click', () => {
     if (!unavailable(els.copyBtn)) saveCopy();
   });
-  els.emptyBtn.addEventListener('click', createStandard);
-  els.listNew.addEventListener('click', createStandard);
+  // A new template starts with the bank choice: Emirates NBD (standard
+  // layout, named in a dialog) or another bank (the measure wizard).
+  async function createNew() {
+    const bank = deps.chooseBank ? await deps.chooseBank() : 'enbd';
+    if (bank === 'enbd') await createStandard();
+    else if (bank === 'other' && deps.onMeasureNew) deps.onMeasureNew();
+  }
+
+  els.emptyBtn.addEventListener('click', () => {
+    if (deps.onStart) deps.onStart();
+    else createStandard();
+  });
+  els.listNew.addEventListener('click', createNew);
   els.retry.addEventListener('click', load);
   // Keep "Saved 2 min ago" current.
   setInterval(refreshBar, 30000);
@@ -826,7 +1006,15 @@ export function createTemplates(deps) {
       renderList();
     },
     activeItem,
+    /** State of the template bar: 'loading', 'empty', 'error' or 'main'. */
+    view: () => currentView,
+    /** The open template as the server sent it (null when none is open). */
+    activeTemplate: () => state.template,
     revert,
+    saveLayout,
+    markReady,
+    /** True when the positions or shift on screen differ from the saved template. */
+    isDirty: () => !!activeItem() && dirty(),
     isLoaded: () => state.loaded
   };
 }

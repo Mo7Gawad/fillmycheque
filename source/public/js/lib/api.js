@@ -30,6 +30,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Template layout version sent with every request (X-Layout header). */
+export const LAYOUT_VERSION = '2';
+
 const hooks = { onSignedOut: null, onPaused: null, onAllowance: null, onAnswer: null };
 
 /**
@@ -84,7 +87,9 @@ export async function api(method, path, body, opts = {}) {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: { Accept: 'application/json' }
+    // The layout version of this page (SPEC 7.3): the server answers 409
+    // reload_required to pages loaded before the current cheque layout.
+    headers: { Accept: 'application/json', 'X-Layout': LAYOUT_VERSION }
   };
   if (opts.keepalive) init.keepalive = true;
   const on = opts.quiet ? {} : hooks;

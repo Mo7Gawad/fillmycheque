@@ -477,15 +477,39 @@
 }
 
 .support-pos .input-num[readonly],
-.support-nudge .input-num[readonly] {
+.support-nudge .input-num[readonly],
+.support-cheque .input-num[readonly],
+.support-cheque select:disabled {
   background: var(--surface-sunken);
   color: var(--muted);
 }
 
 .support-pos [aria-invalid="true"],
 .support-nudge [aria-invalid="true"],
+.support-cheque [aria-invalid="true"],
 .note-input[aria-invalid="true"] {
   border-color: var(--danger);
+}
+
+/* Cheque block: bank, size and placement (pictures never mirrored). */
+.support-cheque__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 16px;
+  margin-top: 8px;
+}
+
+.support-cheque .input-num {
+  width: 90px;
+}
+
+.support-ready {
+  margin: 0;
+  font-weight: 600;
+}
+
+.support-place {
+  margin-top: 10px;
 }
 
 .support-nudge {

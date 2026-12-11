@@ -253,13 +253,25 @@ describe('validation', () => {
     assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: 17 } }), null);
     assert.equal(validFields({ ...fields(), date: { x: '1', y: 1, pt: null } }), null);
     assert.equal(validFields({ ...fields(), date: { x: Infinity, y: 1, pt: null } }), null);
+    // Width: optional, 5-210 mm, rounded to 0.01 mm; absent gives the V1 width.
     assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null, w: 3 } }), null);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null, w: 210.01 } }), null);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null, w: '40' } }), null);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null, w: 5 } }).date.w, 5);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null, w: 40.456 } }).date.w, 40.46);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 1, pt: null } }).date.w, 52);
+    // y up to 125 (a 120 mm cheque).
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 124, pt: null } }).date.y, 124);
+    assert.equal(validFields({ ...fields(), date: { x: 1, y: 125.01, pt: null } }), null);
     assert.equal(validFields(null), null);
   });
 
   it('validates the nudge', () => {
     assert.deepEqual(validNudge({ x: 0.123, y: -1.005 }), { x: 0.12, y: -1 });
-    assert.equal(validNudge({ x: 21, y: 0 }), null);
+    // 25 mm: a legacy shift of 20 still validates once 3.05 mm is added.
+    assert.deepEqual(validNudge({ x: 23.05, y: 20.35 }), { x: 23.05, y: 20.35 });
+    assert.deepEqual(validNudge({ x: -25, y: 25 }), { x: -25, y: 25 });
+    assert.equal(validNudge({ x: 25.01, y: 0 }), null);
     assert.equal(validNudge({ x: 0 }), null);
     assert.equal(validNudge({ x: 0, y: 0, z: 0 }), null);
   });

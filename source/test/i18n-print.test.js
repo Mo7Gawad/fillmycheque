@@ -171,6 +171,39 @@ describe('print in Arabic', () => {
   });
 });
 
+describe('field widths stored per template', () => {
+  const longAmount = { date: '', payee: '', amount: '987654321.99' };
+
+  it('a narrower stored width changes the fit and the split; the V1 width gives the old layout', () => {
+    const v1 = byField(layoutOf(longAmount, false, { fields: { words1: { w: 96 }, words2: { w: 113 } } }));
+    assert.deepEqual(v1, byField(layoutOf(longAmount)));
+    const narrow = byField(layoutOf(longAmount, false, { fields: { words1: { w: 70 }, words2: { w: 80 } } }));
+    assert.ok(narrow.words1.text.length < v1.words1.text.length, 'fewer words on line 1');
+    assert.ok(measure(narrow.words1.text, narrow.words1.pt) <= 70);
+    assert.equal(narrow.words1.text + ' ' + narrow.words2.text, v1.words1.text + ' ' + v1.words2.text);
+    // A short payee box shrinks the text.
+    const payee = { date: '', payee: 'Mohammed Abdullah Al Mansoori', amount: '' };
+    assert.equal(byField(layoutOf(payee)).payee.pt, 11);
+    assert.ok(byField(layoutOf(payee, false, { fields: { payee: { w: 40 } } })).payee.pt < 11);
+  });
+
+  it('ignores an invalid stored width (V1 width instead)', () => {
+    for (const w of [0, 4.99, 210.01, NaN, '96', null]) {
+      assert.deepEqual(byField(layoutOf(longAmount, false, { fields: { words1: { w } } })), byField(layoutOf(longAmount)), String(w));
+    }
+  });
+
+  it('anchors Arabic words at x + the stored width', () => {
+    const layout = byField(layoutOf(longAmount, false, { lang: 'ar', fields: { words1: { w: 80 }, words2: { w: 90 } } }));
+    for (const [k, w] of [['words1', 80], ['words2', 90]]) {
+      const f = DEFAULT_FIELDS[k];
+      assert.equal(layout[k].widthMm, w, k);
+      assert.ok(Math.abs(layout[k].rightMm - (f.x + w + SCAN_DX + NUDGE.x)) < 1e-9, k);
+    }
+    assert.ok(measure(layout.words1.text, layout.words1.pt) <= 80);
+  });
+});
+
 describe('drawing the Arabic words', () => {
   // Just enough of the DOM for createCheque().
   function fakeDocument() {
@@ -232,6 +265,8 @@ describe('print sources', () => {
     // The print styles stay the same: direction and width are set on the Arabic words only.
     const print = read('public/css/print.css');
     assert.doesNotMatch(print, /\[dir|:dir\(|inline-start|inline-end|\brtl\b|\blang\b/);
+    // The cheque sits and is sized by its template: page offset and size variables.
+    for (const v of ['--cx', '--cy', '--cw', '--ch']) assert.ok(print.includes('var(' + v + ')'), v);
   });
 
   it('the cheque keeps physical positions and left-to-right text on screen', () => {

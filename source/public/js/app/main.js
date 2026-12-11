@@ -8,19 +8,21 @@ import { h, replaceChildren } from '../lib/dom.js';
 import { bindText, getLang, onLangChange, onLangPicked, t, tNodes } from '../lib/i18n.js';
 import { initPageLanguage } from '../lib/lang-switch.js';
 import { createHashRouter } from '../lib/router-hash.js';
-import { toWesternDigits } from '../shared/langs.js';
+import { isRtl, toWesternDigits } from '../shared/langs.js';
 import { clearFieldError, markFieldError, showError, showStatus } from '../lib/status.js';
 import { createBanners } from './banners.js';
-import { DEFAULT_FIELDS, FIELD_KEYS, createCheque, figures } from './cheque.js';
+import { createCheque, figures } from './cheque.js';
 import { LAST_INPUT_KEY, TOGGLES_KEY, forgetChequeDetails, userTag } from './device-data.js';
 import { isWorkspace, paths } from './endpoints.js';
 import { createOfflineWatch } from './offline.js';
 import * as photoDb from './photo-db.js';
 import { createPhotoCard } from './photos.js';
 import { createPositions } from './positions.js';
+import { createPrintHelp, isPrintShortcut } from './print-help.js';
 import { createPrintReporter } from './print-report.js';
 import { askToSaveRecord, createRecordPrompt } from './record-prompt.js';
-import { createTemplates } from './templates.js';
+import { createSetup } from './setup.js';
+import { createTemplates, standardLayout } from './templates.js';
 import { createWordsEditor, parseAmount } from './words.js';
 
 await initPageLanguage();
@@ -31,9 +33,10 @@ const storage = window.localStorage;
 const inputs = { date: $('date'), payee: $('payee'), amount: $('amount') };
 const toggleBoxes = { date: $('printDate'), payee: $('printPayee'), amount: $('printAmount') };
 
-// Positions being edited: the template in use, plus any unsaved changes.
-const model = { fields: {}, nudge: { x: 0, y: 0 } };
-for (const k of FIELD_KEYS) model.fields[k] = { x: DEFAULT_FIELDS[k].x, y: DEFAULT_FIELDS[k].y, pt: null };
+// Positions being edited: the template in use, plus any unsaved changes,
+// with its cheque (size and placement) and "printer ready" flag. Until a
+// template is open it is the standard layout.
+const model = standardLayout();
 
 const flags = { signedOut: false, paused: false, allowanceUsed: false, booting: true };
 let router = null;
@@ -48,9 +51,13 @@ let templates = null;
 // The cheque records page, loaded when first opened.
 let chequesModule = null;
 
+// The "Get your printer ready" card and the setup screens (created below).
+let setup = null;
+
 function writableChanged() {
   if (templates) templates.writableChanged();
   if (chequesModule) chequesModule.refreshCheques();
+  if (setup) setup.refresh();
 }
 
 const offline = createOfflineWatch({
@@ -137,7 +144,27 @@ onLangChange(() => {
 });
 
 /**
- * Redraws the cheque; `sample` is the test print (sample values and crosses).
+ * Wording of the test print's page, in the page language (positions stay physical).
+ * @returns {{ lang: string, dir: string, feed: string, measure: string, zero: string, end: string,
+ *   steps: string[], scaled: string }}
+ */
+function testPageText() {
+  const lang = getLang();
+  return {
+    lang,
+    dir: isRtl(lang) ? 'rtl' : 'ltr',
+    feed: t('app.testPage.feed'),
+    measure: t('app.testPage.measure'),
+    zero: '0',
+    end: t('app.testPage.end'),
+    steps: [t('app.testPage.step1'), t('app.testPage.step2'), t('app.testPage.step3')],
+    scaled: t('app.testPage.scaled')
+  };
+}
+
+/**
+ * Redraws the cheque; `sample` is the test print (sample values, crosses and
+ * the test page with the 10 cm line).
  * @param {boolean} [sample]
  */
 function render(sample) {
@@ -146,6 +173,8 @@ function render(sample) {
     sample: !!sample,
     fields: model.fields,
     nudge: model.nudge,
+    cheque: model.cheque,
+    testText: sample ? testPageText() : null,
     values: { date: inputs.date.value, payee: inputs.payee.value, amount: inputs.amount.value },
     toggles: { date: toggleBoxes.date.checked, payee: toggleBoxes.payee.checked, amount: toggleBoxes.amount.checked },
     editing: !positions.isLocked(),
@@ -243,18 +272,44 @@ function recordSnapshot() {
   };
 }
 
-function testPrint() {
-  // A test print never asks to save a record.
-  recordPrompt.disarm();
-  positions.setLocked(true);
-  document.body.classList.add('guide');
-  render(true);
-  setTimeout(() => {
-    printReports.arm('test');
-    window.print();
-    document.body.classList.remove('guide');
-    render();
-  }, 60);
+// Browser print settings: a card before the first print on this device and
+// account, then a one-line reminder under the print buttons.
+const printHelp = createPrintHelp({
+  storage,
+  tag: () => accountTag,
+  reminder: $('print-reminder'),
+  reminderBody: $('print-reminder-body')
+});
+
+// Called once the print window of a test print closed (the setup card then
+// asks whether the text lines up). Only the latest test print counts.
+let afterTest = null;
+window.addEventListener('afterprint', () => {
+  const done = afterTest;
+  afterTest = null;
+  if (done) done();
+});
+
+/**
+ * Runs a test print (the print settings card comes first the first time).
+ * @param {{ onDone?: () => void }} [opts] onDone runs after the print window closed
+ * @returns {Promise<boolean>} true when the print window was opened
+ */
+function testPrint(opts = {}) {
+  return printHelp.beforePrint(() => {
+    // A test print never asks to save a record.
+    recordPrompt.disarm();
+    positions.setLocked(true);
+    document.body.classList.add('guide');
+    render(true);
+    setTimeout(() => {
+      printReports.arm('test');
+      afterTest = typeof opts.onDone === 'function' ? opts.onDone : null;
+      window.print();
+      document.body.classList.remove('guide');
+      render();
+    }, 60);
+  });
 }
 
 /**
@@ -306,15 +361,32 @@ function printCheque() {
     printBlocked(t('app.main.applyWords'), $('wordsEdit'), true);
     return;
   }
-  hlField = null;
-  positions.setLocked(true);
-  printReports.arm('real');
-  recordPrompt.arm(recordSnapshot());
-  window.print();
+  printHelp.beforePrint(() => {
+    hlField = null;
+    afterTest = null;
+    positions.setLocked(true);
+    printReports.arm('real');
+    recordPrompt.arm(recordSnapshot());
+    window.print();
+  });
 }
 
-$('guideBtn').addEventListener('click', testPrint);
+// While the template is not ready, the setup card asks afterwards whether the text lines up.
+$('guideBtn').addEventListener('click', () => (setup ? setup.testPrint() : testPrint()));
 $('printBtn').addEventListener('click', printCheque);
+// On a Mac the print shortcut is Cmd+Enter.
+{
+  const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  if (/mac|iphone|ipad/i.test(platform)) bindText($('printShortcut'), 'app.print.shortcut', { keys: 'Cmd+Enter' });
+}
+
+// Ctrl+Enter (Cmd+Enter on a Mac) prints the cheque from the print view.
+document.addEventListener('keydown', (event) => {
+  const state = { view: router ? router.current() : 'main', dialogOpen: !!document.querySelector('dialog[open]') };
+  if (!isPrintShortcut(event, state)) return;
+  event.preventDefault();
+  printCheque();
+});
 
 // ---------- Cheque details: remembered on this device only ----------
 function saveLast() {
@@ -366,14 +438,14 @@ for (const [key, box] of Object.entries(toggleBoxes)) {
 try {
   const last = JSON.parse(storage.getItem(LAST_INPUT_KEY) || 'null');
   if (last) {
-    inputs.date.value = typeof last.date === 'string' ? last.date : '';
     inputs.payee.value = typeof last.payee === 'string' ? last.payee : '';
     inputs.amount.value = typeof last.amount === 'string' ? last.amount : '';
   }
 } catch {
   // Ignore a damaged entry.
 }
-if (!inputs.date.value) inputs.date.value = todayIso();
+// The date starts at today on every page load (the remembered date is not restored).
+inputs.date.value = todayIso();
 
 // ---------- Templates ----------
 templates = createTemplates({
@@ -403,7 +475,19 @@ templates = createTemplates({
   canWrite,
   isOffline: () => offline.isOffline(),
   onNetworkError: () => offline.markOffline(),
-  onApplied: () => render(),
+  onApplied: () => {
+    // The cheque's placement and size decide where it sits on the page.
+    cheque.setGeometry(model.cheque);
+    render();
+    fitPreview();
+    if (setup) setup.refresh();
+  },
+  onView: () => {
+    if (setup) setup.refresh();
+  },
+  onStart: () => setup.focusStart(),
+  chooseBank: () => setup.chooseBank(),
+  onMeasureNew: () => setup.startMeasure({ asNew: true }),
   testPrint,
   userTag: () => accountTag,
   // The router is created below; templates only use it after start-up.
@@ -411,7 +495,34 @@ templates = createTemplates({
   storage
 });
 
-// ---------- Phone preview: scale the 195 mm cheque to the screen ----------
+// ---------- Get your printer ready: card, measure wizard, adjust screen ----------
+setup = createSetup({
+  card: $('setup-card'),
+  root: $('setup-root'),
+  model,
+  templates: () => templates,
+  canWrite,
+  testPrint,
+  router: { go: (name, param) => router && router.go(name, param), current: () => (router ? router.current() : 'main') },
+  onNudge: () => {
+    positions.fill();
+    render();
+    templates.edited();
+  },
+  unlockPositions: () => {
+    positions.setLocked(false);
+    render();
+    const box = $('posBox');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    box.scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' });
+    $('pos-title').setAttribute('tabindex', '-1');
+    $('pos-title').focus({ preventScroll: true });
+  },
+  wordsLang: () => words.lang(),
+  isBooting: () => flags.booting
+});
+
+// ---------- Phone preview: scale the cheque to the screen ----------
 function fitPreview() {
   const fit = $('sheet-fit');
   const preview = $('preview');
@@ -503,6 +614,20 @@ function setActivityBadge(n) {
 }
 
 let profileModule = null;
+let guideModule = null;
+
+async function showGuideView(focus = !flags.booting) {
+  const root = $('guide-root');
+  try {
+    guideModule = guideModule || await import('./guide.js');
+    guideModule.showGuide({ root, focus, cheque: model.cheque });
+  } catch {
+    replaceChildren(root, h('div', { class: 'card' },
+      h('h1', { id: 'guide-title', tabindex: '-1', i18n: 'app.guide.title' }),
+      h('p', { class: 'muted', i18n: 'app.guide.failed' }),
+      h('p', null, h('a', { href: '#main' }, h('span', { class: 'icon-dir', 'aria-hidden': 'true' }, '← '), h('span', { i18n: 'app.main.backToPrinting' })))));
+  }
+}
 
 async function showChequesView() {
   const root = $('cheques-root');
@@ -549,14 +674,23 @@ async function showProfile(param) {
 }
 
 // The admin's own workspace has no user profile (the admin's is in the console).
-const views = { main: $('view-main'), templates: $('view-templates'), cheques: $('view-cheques') };
+const views = { main: $('view-main'), templates: $('view-templates'), cheques: $('view-cheques'), setup: $('view-setup'), guide: $('view-guide') };
 if (!isWorkspace) views.profile = $('view-profile');
 
+let lastView = null;
 router = createHashRouter({
   views,
   defaultView: 'main',
   onChange(name, param) {
     setMenu(false);
+    const left = lastView;
+    lastView = name;
+    // Leaving the measure wizard with measures typed asks first.
+    if (left === 'setup' && name !== 'setup' && setup.isMeasuring()) {
+      setup.confirmLeave().then((ok) => {
+        if (!ok) router.go('setup', 'measure');
+      });
+    }
     if (name !== 'profile' && profileModule) profileModule.leaveProfile();
     if (name !== 'cheques' && chequesModule) chequesModule.leaveCheques();
     if (name === 'templates') {
@@ -567,10 +701,19 @@ router = createHashRouter({
       showProfile(param);
     } else if (name === 'cheques') {
       showChequesView();
+    } else if (name === 'setup') {
+      setup.show(param);
+    } else if (name === 'guide') {
+      showGuideView();
     } else {
       fitPreview();
     }
   }
+});
+
+// The guide's pictures carry measures in the page language: drawn again.
+onLangChange(() => {
+  if (router && router.current() === 'guide') showGuideView(false);
 });
 
 // The choice is stored in the account for the emails sent to it: one
@@ -622,6 +765,7 @@ async function boot() {
     }
   }
   document.body.classList.remove('is-booting');
+  printHelp.refresh();
   positions.setLocked(true);
   words.sync();
   render();

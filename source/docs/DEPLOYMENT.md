@@ -369,9 +369,14 @@ limits keep working either way.
    enter the email, the 6-digit code from the next email, and a password.
 5. Sign out and sign in again at `/` as that user: password, then the
    emailed code.
-6. In the app, fill in a test cheque and use **Test print** on **plain A4
-   paper** first. Hold the printout against a real cheque to the light and
-   adjust the template if needed. Only then print on a real cheque.
+6. In the app, follow the **Get your printer ready** card: choose the
+   cheque (Emirates NBD or **Measure my cheque**), the position on the
+   page, then **Print a test** on **plain A4 paper**. Check that the
+   "Measure me" line is exactly 10 cm, lay a real cheque on the outline and
+   hold both to the light; answer "Does the text line up?" (or move the
+   text with the arrows). Only then print on a real cheque. After deploying
+   this version over an older one, pages that were already open ask to be
+   reloaded once (`reload_required`, see Troubleshooting).
 7. Back in the admin console, open **Audit** and check that the invite and
    the admin sign-in are listed.
 8. In the admin console, open **My cheques**. The print page opens at
@@ -537,6 +542,16 @@ own sender again from the profile. The panel shows the last failure reason
 noted (at most once a day); the Vercel logs show `own_mail_failed` with the
 same short reason. If the admin's own sender breaks, the daily summary and
 workspace reminders stop: switch it back on the admin profile.
+
+**After a deploy, an open page says "This page is out of date. Reload the
+page to continue." (`409 reload_required`).** Expected once after deploying
+cheque setup (SPEC revision 1.6): a page loaded before the deploy does not
+send the `X-Layout: 2` header, so the server refuses to open or save a
+template with it (it would print with the old page offset). Reloading the
+page fixes it. Pages loaded before the deploy show their generic error
+instead; a reload fixes those too. Nothing is stored or lost; existing
+templates keep printing on the same spot and are converted only when the
+user next saves.
 
 **The admin authenticator code is always refused.** The phone's clock is
 probably off. Codes are accepted only within about 30 seconds of the server

@@ -13,7 +13,8 @@ import { accountWriteAllowance, adminWriteAllowance } from '../server/http/user-
 import { MIN, addPending, adminApi, auditEvents, lastAudit, setupAdminApp, stepUp } from './helpers/admin.js';
 import { addUser, api, signIn } from './helpers/auth.js';
 import { CookieJar } from './helpers/http.js';
-import { createViaApi, fakeJpeg, sampleFields } from './helpers/templates.js';
+import { newId } from '../server/crypto/ids.js';
+import { createViaApi, fakeJpeg, legacyFields, sampleFields, standardCheque } from './helpers/templates.js';
 
 /** Admin app with Layla signed in and one template "Home". */
 async function setup(options) {
@@ -428,7 +429,7 @@ describe('support mode: saving', () => {
     assert.equal(event.templateName, 'Home V2');
     assert.equal(event.note, 'Amount moved 2 mm left');
     assert.equal(event.userEmail, 'layla@example.net');
-    assert.equal(event.detail, 'From "Home": Amount X 139.95 → 137.95');
+    assert.equal(event.detail, 'From "Home": Amount X 14 cm → 13.8 cm');
     const items = await userActivity(t);
     assert.ok(items.some((i) => i.action === 'support.saved_new' && i.templateId === copy.id && i.revertable === false));
 
@@ -484,7 +485,7 @@ describe('support mode: saving', () => {
     assert.equal(Date.parse(item.prevUntil) - t.clock.now(), 30 * 24 * 60 * MIN);
     assert.equal(item.origin.kind, 'edited');
     const event = await lastAudit(t, 'support.overwrote');
-    assert.equal(event.detail, 'Amount X 139.95 → 137.95');
+    assert.equal(event.detail, 'Amount X 14 cm → 13.8 cm');
     assert.equal(event.note, 'Fixed amount');
     let items = await userActivity(t);
     assert.ok(items.some((i) => i.action === 'support.overwrote' && i.revertable === true));
@@ -551,10 +552,10 @@ describe('support helpers', () => {
     const to = { fields: sampleFields(), nudge: { x: 0, y: 0.5 } };
     to.fields.figures.x = 134.5;
     to.fields.payee.pt = 12;
-    assert.equal(supportDetail(from, to), 'Beneficiary size auto → 12 pt; Amount X 139.95 → 137.95; Shift Y 0 → 0.5');
+    assert.equal(supportDetail(from, to), 'Beneficiary size auto → 12 pt; Amount X 14 cm → 13.8 cm; Shift Y 0 cm → 0.05 cm');
     assert.equal(supportDetail(from, from), null);
     to.fields.figures.x = 136.52;
-    assert.equal(supportDetail(from, { fields: to.fields, nudge: from.nudge }), 'Beneficiary size auto → 12 pt; Amount X 139.95 → 139.97');
+    assert.equal(supportDetail(from, { fields: to.fields, nudge: from.nudge }), 'Beneficiary size auto → 12 pt; Amount X 13.995 cm → 13.997 cm');
   });
 
   it('keeps two decimal places of the old value', () => {
@@ -563,7 +564,7 @@ describe('support helpers', () => {
     const to = { fields: sampleFields(), nudge: { x: 0, y: 0.25 } };
     from.fields.figures.x = 120;
     to.fields.figures.x = 96.55;
-    assert.equal(supportDetail(from, to), 'Amount X 123.45 → 100; Shift Y 0 → 0.25');
+    assert.equal(supportDetail(from, to), 'Amount X 12.35 cm → 10 cm; Shift Y 0 cm → 0.03 cm');
   });
 
   it('picks the next free version name within 60 characters', () => {
@@ -574,5 +575,96 @@ describe('support helpers', () => {
     const name = nextVersionName(long, [{ name: long }]);
     assert.equal(name.length, 60);
     assert.ok(name.endsWith(' V2'));
+  });
+});
+
+describe('support mode: cheque setup layout', () => {
+  const OTHER = { bank: 'other', w: 180, h: 85, place: 'right' };
+
+  async function putLegacy(t) {
+    const id = newId();
+    const at = new Date(t.clock.now()).toISOString();
+    await t.ctx.secureStore.putJson(templates.templatePath(t.user.id, id), {
+      v: 1, id, name: 'Old', fields: legacyFields(), nudge: { x: 1, y: 0 }, rev: 2, createdAt: at, updatedAt: at,
+      updatedBy: 'user', origin: null, photoOnline: false
+    });
+    await t.ctx.secureStore.updateJson(templates.indexPath(t.user.id), (current) => ({
+      v: 1, items: [...current.items, { id, name: 'Old', createdAt: at, updatedAt: at, updatedBy: 'user', rev: 2, origin: null, prevUntil: null, photoOnline: false }]
+    }));
+    return id;
+  }
+
+  it('shows a legacy template normalised, without writing it', async () => {
+    const t = await setup();
+    const id = await putLegacy(t);
+    await startSupport(t);
+    const res = await adminApi(t, 'GET', tplPath(t, id));
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.deepEqual(res.json.template.nudge, { x: 4.05, y: 0.35 });
+    assert.deepEqual(res.json.template.fields, sampleFields());
+    assert.equal(res.json.template.ready, true);
+    const raw = (await t.ctx.secureStore.getJson(templates.templatePath(t.user.id, id))).value;
+    assert.equal(raw.v, 1);
+  });
+
+  it('asks a stale admin page to reload', async () => {
+    const t = await setup();
+    await startSupport(t);
+    const view = await api(t.app, 'GET', tplPath(t), undefined, t.admin.jar, { layout: false });
+    assert.equal(view.status, 409);
+    assert.equal(view.json.error, 'reload_required');
+    const save = await api(t.app, 'POST', tplPath(t) + '/save', saveBody(), t.admin.jar, { layout: false });
+    assert.equal(save.status, 409);
+    assert.equal(save.json.error, 'reload_required');
+  });
+
+  it('keeps the cheque when the save leaves it out, and never marks ready', async () => {
+    const t = await setup();
+    await api(t.app, 'POST', '/api/templates/' + t.tpl.id + '/ready', {}, t.jar);
+    await startSupport(t);
+    // Overwrite with positions only: cheque kept, ready kept.
+    let res = await adminApi(t, 'POST', tplPath(t) + '/save', saveBody({ mode: 'overwrite', confirmOverwrite: true }));
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.equal(res.json.template.ready, true);
+    // A new version starts not ready, with the source's cheque.
+    res = await adminApi(t, 'POST', tplPath(t) + '/save', saveBody());
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.equal(res.json.template.ready, false);
+    // ready is not a support body field.
+    res = await adminApi(t, 'POST', tplPath(t) + '/save', saveBody({ ready: true }));
+    assert.equal(res.status, 400);
+    assert.equal(res.json.field, 'ready');
+  });
+
+  it('saves a cheque change, clears ready and lists cheque in the change', async () => {
+    const t = await setup();
+    await api(t.app, 'POST', '/api/templates/' + t.tpl.id + '/ready', {}, t.jar);
+    await startSupport(t);
+    let res = await adminApi(t, 'POST', tplPath(t) + '/save', { ...saveBody({ mode: 'overwrite', confirmOverwrite: true }), cheque: OTHER });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.template.cheque, OTHER);
+    assert.equal(res.json.template.ready, false);
+    assert.deepEqual(res.json.template.origin.changed, ['figures', 'cheque']);
+    const event = await lastAudit(t, 'support.overwrote');
+    assert.equal(event.detail, 'Amount X 14 cm → 13.8 cm; Cheque Emirates NBD 19.5 × 9.5 cm, middle → Other bank 18 × 8.5 cm, right');
+
+    res = await adminApi(t, 'POST', tplPath(t) + '/save', { ...saveBody({ baseRev: 2 }), cheque: { ...OTHER, w: 99 } });
+    assert.equal(res.status, 400);
+    assert.equal(res.json.field, 'cheque');
+
+    // The user's revert brings the old cheque and ready flag back.
+    res = await api(t.app, 'POST', '/api/templates/' + t.tpl.id + '/revert', {}, t.jar);
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.equal(res.json.template.ready, true);
+  });
+
+  it('describes width and cheque changes', () => {
+    const from = { fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque: standardCheque() };
+    const to = structuredClone(from);
+    to.fields.date.w = 49.5;
+    to.cheque = OTHER;
+    assert.equal(supportDetail(from, to), 'Date width 5.2 cm → 4.95 cm; Cheque Emirates NBD 19.5 × 9.5 cm, middle → Other bank 18 × 8.5 cm, right');
   });
 });

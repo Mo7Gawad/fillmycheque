@@ -3,7 +3,10 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { DEFAULT_WIDTHS, validCheque } from '../public/js/shared/cheque-geometry.js';
 import { LIMITS } from '../public/js/shared/limits.js';
+
+export { validCheque };
 
 const EMAIL_RE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 /**
@@ -129,35 +132,39 @@ export function validTemplateName(input) {
   return name && VISIBLE_RE.test(name) && !BADGE_LIKE_RE.test(name) ? name : null;
 }
 
-function validField(field, isWords2) {
+function validField(field, key) {
   if (!field || typeof field !== 'object' || Array.isArray(field)) return null;
   const keys = Object.keys(field);
-  if (keys.some((k) => k !== 'x' && k !== 'y' && k !== 'pt')) return null;
+  if (keys.some((k) => k !== 'x' && k !== 'y' && k !== 'w' && k !== 'pt')) return null;
   const { x, y } = field;
   const pt = field.pt === undefined ? null : field.pt;
   if (!isNum(x) || x < LIMITS.fieldXMin || x > LIMITS.fieldXMax) return null;
   if (!isNum(y) || y < LIMITS.fieldYMin || y > LIMITS.fieldYMax) return null;
+  if (field.w !== undefined && (!isNum(field.w) || field.w < LIMITS.fieldWMin || field.w > LIMITS.fieldWMax)) return null;
   if (pt !== null && (!isNum(pt) || pt < LIMITS.ptMin || pt > LIMITS.ptMax)) return null;
   return {
     x: round2(x),
     y: round2(y),
+    // Fields stored before widths existed use the V1 width.
+    w: field.w === undefined ? DEFAULT_WIDTHS[key] : round2(field.w),
     // Line 2 of the amount in words always follows line 1's size (as in V1).
-    pt: isWords2 || pt === null ? null : Number(round(pt, 0.25).toFixed(2))
+    pt: key === 'words2' || pt === null ? null : Number(round(pt, 0.25).toFixed(2))
   };
 }
 
 /**
  * Validates template field positions: exactly the five V1 fields, each with
- * x in [-20, 215] and y in [-20, 115] rounded to 0.01 mm, pt null or in
- * [6, 16] rounded to 0.25; words2.pt is always null.
+ * x in [-20, 215] and y in [-20, 125] rounded to 0.01 mm, an optional width
+ * w in [5, 210] rounded to 0.01 mm (absent gives the V1 width), pt null or
+ * in [6, 16] rounded to 0.25; words2.pt is always null.
  * @param {unknown} input
- * @returns {Record<string, { x: number, y: number, pt: number|null }>|null}
+ * @returns {Record<string, { x: number, y: number, w: number, pt: number|null }>|null}
  */
 export function validFields(input) {
   if (!sameKeys(input, FIELD_KEYS)) return null;
   const out = {};
   for (const key of FIELD_KEYS) {
-    const field = validField(input[key], key === 'words2');
+    const field = validField(input[key], key);
     if (!field) return null;
     out[key] = field;
   }
@@ -165,7 +172,7 @@ export function validFields(input) {
 }
 
 /**
- * Validates the whole-print nudge: x and y in [-20, 20], rounded to 0.01 mm.
+ * Validates the whole-print nudge: x and y in [-25, 25], rounded to 0.01 mm.
  * @param {unknown} input
  * @returns {{ x: number, y: number }|null}
  */
@@ -175,6 +182,16 @@ export function validNudge(input) {
   if (!isNum(x) || !isNum(y)) return null;
   if (Math.abs(x) > LIMITS.nudgeMax || Math.abs(y) > LIMITS.nudgeMax) return null;
   return { x: round2(x), y: round2(y) };
+}
+
+/**
+ * Validates the optional "printer ready" flag of a template body.
+ * @param {unknown} input
+ * @returns {boolean|undefined|null} undefined when absent, null when invalid
+ */
+export function validReady(input) {
+  if (input === undefined) return undefined;
+  return isBool(input) ? input : null;
 }
 
 // Start-of-frame markers (baseline, progressive, lossless...; not DHT C4,

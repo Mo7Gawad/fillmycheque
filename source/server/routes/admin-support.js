@@ -8,7 +8,7 @@ import { auditQuietly } from '../auth/admin-factors.js';
 import { updateAdminCookie } from '../auth/admin-guard.js';
 import { sendQuietlyToUser } from '../auth/user-account.js';
 import { isId, newId } from '../crypto/ids.js';
-import { invalidInput } from '../http/guards.js';
+import { invalidInput, requireLayout } from '../http/guards.js';
 import { HttpError } from '../http/respond.js';
 import { mailLang } from '../mail/lang.js';
 import { contentWritesAllowed, writeAllowanceFor } from '../http/user-limit.js';
@@ -17,7 +17,7 @@ import * as adminAccount from '../repo/admin-account.js';
 import * as photos from '../repo/photos.js';
 import * as templates from '../repo/templates.js';
 import { monthOf } from '../storage/usage.js';
-import { validFields, validNote, validNudge, validTemplateName } from '../validate.js';
+import { validCheque, validFields, validNote, validNudge, validTemplateName } from '../validate.js';
 import { loadUser } from './admin-users.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,21 +31,9 @@ const LABELS = Object.freeze({
   words1: 'Words line 1',
   words2: 'Words line 2',
   figures: 'Amount',
-  nudge: 'Shift'
+  nudge: 'Shift',
+  cheque: 'Cheque'
 });
-
-// Up to 0.01 mm, so a stored value such as 123.45 is not rounded away.
-function num(value) {
-  const hundredth = Math.round(value * 100) / 100;
-  return String(Object.is(hundredth, -0) ? 0 : hundredth);
-}
-
-function pair(a, b) {
-  // Two values that look the same at 0.01 mm are shown with 0.001 mm.
-  const left = num(a);
-  const right = num(b);
-  return left === right ? a.toFixed(3) + ' → ' + b.toFixed(3) : left + ' → ' + right;
-}
 
 function size(pt) {
   return pt === null ? 'auto' : String(pt) + ' pt';
@@ -53,24 +41,32 @@ function size(pt) {
 
 /**
  * Describes a support change for the audit log and the user's activity,
- * in the coordinates the editor shows (stored value plus the scan offset,
- * 0.01 mm): for example "Amount X 139.95 → 137.95; Shift Y 0 → 0.5".
- * @param {{ fields: object, nudge: object }} from
- * @param {{ fields: object, nudge: object }} to
+ * in the coordinates the editor shows (stored value plus the scan offset),
+ * in centimetres: for example "Amount X 13.99 cm → 13.79 cm; Date width
+ * 5.2 cm → 4.9 cm; Shift Y 0 cm → 0.05 cm; Cheque Emirates NBD 19.5 × 9.5 cm,
+ * middle → Other bank 18 × 8.5 cm, right". Values that look the same at
+ * 0.01 cm are shown with 0.001 cm.
+ * @param {{ fields: object, nudge: object, cheque?: object }} from
+ * @param {{ fields: object, nudge: object, cheque?: object }} to
  * @returns {string|null} null when nothing changed
  */
 export function supportDetail(from, to) {
   const parts = [];
   for (const key of templates.changedKeys(from, to)) {
+    if (key === 'cheque') {
+      parts.push(LABELS.cheque + ' ' + templates.chequeText(from.cheque) + ' → ' + templates.chequeText(to.cheque));
+      continue;
+    }
     if (key === 'nudge') {
-      if (from.nudge.x !== to.nudge.x) parts.push('Shift X ' + pair(from.nudge.x, to.nudge.x));
-      if (from.nudge.y !== to.nudge.y) parts.push('Shift Y ' + pair(from.nudge.y, to.nudge.y));
+      if (from.nudge.x !== to.nudge.x) parts.push('Shift X ' + templates.cmPair(from.nudge.x, to.nudge.x));
+      if (from.nudge.y !== to.nudge.y) parts.push('Shift Y ' + templates.cmPair(from.nudge.y, to.nudge.y));
       continue;
     }
     const a = from.fields[key];
     const b = to.fields[key];
-    if (a.x !== b.x) parts.push(LABELS[key] + ' X ' + pair(a.x + LIMITS.scanDx, b.x + LIMITS.scanDx));
-    if (a.y !== b.y) parts.push(LABELS[key] + ' Y ' + pair(a.y + LIMITS.scanDy, b.y + LIMITS.scanDy));
+    if (a.x !== b.x) parts.push(LABELS[key] + ' X ' + templates.cmPair(a.x + LIMITS.scanDx, b.x + LIMITS.scanDx));
+    if (a.y !== b.y) parts.push(LABELS[key] + ' Y ' + templates.cmPair(a.y + LIMITS.scanDy, b.y + LIMITS.scanDy));
+    if (a.w !== b.w) parts.push(LABELS[key] + ' width ' + templates.cmPair(a.w, b.w));
     if (a.pt !== b.pt) parts.push(LABELS[key] + ' size ' + size(a.pt) + ' → ' + size(b.pt));
   }
   if (!parts.length) return null;
@@ -283,6 +279,7 @@ async function end(ctx) {
 }
 
 async function viewTemplate(ctx) {
+  requireLayout(ctx);
   const { sup, user } = await requireSupport(ctx);
   const { template } = await loadTemplate(ctx, user.id, ctx.params.tid);
   await recordViewOnce(ctx, sup, 't:' + template.id, () => record(ctx, user,
@@ -339,12 +336,18 @@ function saveInput(body) {
   if (!fields) invalidInput('fields');
   const nudge = validNudge(body.nudge);
   if (!nudge) invalidInput('nudge');
+  // Absent: the source template's cheque is kept.
+  let cheque;
+  if (body.cheque !== undefined) {
+    cheque = validCheque(body.cheque);
+    if (!cheque) invalidInput('cheque');
+  }
   let name;
   if (body.name !== undefined) {
     name = validTemplateName(body.name);
     if (!name) invalidInput('name');
   }
-  return { mode, confirm: body.confirmOverwrite === true, baseRev: body.baseRev, fields, nudge, name, note: supportNote(body.note) };
+  return { mode, confirm: body.confirmOverwrite === true, baseRev: body.baseRev, fields, nudge, cheque, name, note: supportNote(body.note) };
 }
 
 async function restorePrevious(ctx, userId, templateId, before) {
@@ -360,7 +363,10 @@ async function restorePrevious(ctx, userId, templateId, before) {
 async function saveNew(ctx, user, source, input, origin) {
   const { index } = await templates.getIndex(ctx, user.id);
   const name = input.name || nextVersionName(source.name, index.items);
-  return templates.createTemplate(ctx, user.id, { name, fields: input.fields, nudge: input.nudge, origin, updatedBy: 'admin' });
+  // A new version always starts "not ready": the user confirms it with a test print.
+  return templates.createTemplate(ctx, user.id, {
+    name, fields: input.fields, nudge: input.nudge, cheque: input.cheque || source.cheque, ready: false, origin, updatedBy: 'admin'
+  });
 }
 
 /**
@@ -379,7 +385,7 @@ async function overwrite(ctx, user, found, input, origin) {
   let saved;
   try {
     saved = await templates.saveTemplate(ctx, user.id, source.id, {
-      baseRev: input.baseRev, name: input.name, fields: input.fields, nudge: input.nudge,
+      baseRev: input.baseRev, name: input.name, fields: input.fields, nudge: input.nudge, cheque: input.cheque,
       updatedBy: 'admin', origin, prevUntil: keptUntil
     });
   } catch (err) {
@@ -394,6 +400,7 @@ async function overwrite(ctx, user, found, input, origin) {
 }
 
 async function save(ctx) {
+  requireLayout(ctx);
   const { sup, user } = await requireSupport(ctx);
   if (!user.perms.editPositions) throw new HttpError(403, 'edit_not_allowed');
   const input = saveInput(ctx.body);
@@ -403,7 +410,7 @@ async function save(ctx) {
   }
   const found = await loadTemplate(ctx, user.id, ctx.params.tid);
   const source = found.template;
-  const target = { fields: input.fields, nudge: input.nudge };
+  const target = { fields: input.fields, nudge: input.nudge, cheque: input.cheque || source.cheque };
   const changed = templates.changedKeys(source, target);
   const detail = supportDetail(source, target) || 'No position changes';
   const origin = {
@@ -460,6 +467,6 @@ export function registerRoutes(router) {
     ...WRITE, fields: ['data', 'note'], bodyLimit: LIMITS.photoBodyLimit
   });
   router.add('POST', '/admin/support/:uid/templates/:tid/save', save, {
-    ...WRITE, fields: ['mode', 'confirmOverwrite', 'baseRev', 'fields', 'nudge', 'name', 'note']
+    ...WRITE, fields: ['mode', 'confirmOverwrite', 'baseRev', 'fields', 'nudge', 'cheque', 'name', 'note']
   });
 }

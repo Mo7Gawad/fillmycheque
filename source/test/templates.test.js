@@ -12,7 +12,7 @@ import * as templates from '../server/repo/templates.js';
 import { readActivity } from '../server/routes/me.js';
 import { CookieJar } from './helpers/http.js';
 import { api, signIn } from './helpers/auth.js';
-import { addSecondUser, createViaApi, newTemplateBody, sampleFields, setupUser } from './helpers/templates.js';
+import { addSecondUser, createViaApi, legacyFields, newTemplateBody, sampleFields, setupUser, standardCheque } from './helpers/templates.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -124,15 +124,15 @@ describe('templates: validation', () => {
   it('accepts the x, y and nudge boundaries and rounds to 0.01 mm', async () => {
     const t = await setupUser();
     const fields = sampleFields();
-    fields.date = { x: -20, y: -20, pt: null };
-    fields.payee = { x: 215, y: 115, pt: null };
-    fields.figures = { x: 136.456, y: 54.444, pt: null };
-    const res = await create(t, { name: 'Edges', fields, nudge: { x: -20, y: 20 } });
+    fields.date = { x: -20, y: -20, w: 5, pt: null };
+    fields.payee = { x: 215, y: 125, w: 210, pt: null };
+    fields.figures = { x: 136.456, y: 54.444, w: 36.996, pt: null };
+    const res = await create(t, { name: 'Edges', fields, nudge: { x: -25, y: 25 } });
     assert.equal(res.status, 201);
-    assert.deepEqual(res.json.template.fields.date, { x: -20, y: -20, pt: null });
-    assert.deepEqual(res.json.template.fields.payee, { x: 215, y: 115, pt: null });
-    assert.deepEqual(res.json.template.fields.figures, { x: 136.46, y: 54.44, pt: null });
-    assert.deepEqual(res.json.template.nudge, { x: -20, y: 20 });
+    assert.deepEqual(res.json.template.fields.date, { x: -20, y: -20, w: 5, pt: null });
+    assert.deepEqual(res.json.template.fields.payee, { x: 215, y: 125, w: 210, pt: null });
+    assert.deepEqual(res.json.template.fields.figures, { x: 136.46, y: 54.44, w: 37, pt: null });
+    assert.deepEqual(res.json.template.nudge, { x: -25, y: 25 });
     const nudge = await create(t, { name: 'Nudge', fields: sampleFields(), nudge: { x: 1.234, y: -0.005 } });
     assert.equal(nudge.status, 201);
     assert.equal(nudge.json.template.nudge.x, 1.23);
@@ -142,9 +142,10 @@ describe('templates: validation', () => {
     const t = await setupUser();
     const bad = [
       { x: -20.01, y: 0, pt: null }, { x: 215.01, y: 0, pt: null },
-      { x: 0, y: -20.01, pt: null }, { x: 0, y: 115.01, pt: null },
+      { x: 0, y: -20.01, pt: null }, { x: 0, y: 125.01, pt: null },
       { x: '10', y: 0, pt: null }, { x: Number.NaN, y: 0, pt: null }, { x: 0, pt: null },
-      { x: 0, y: 0, pt: null, w: 40 }, null, 'payee'
+      { x: 0, y: 0, pt: null, w: 4.99 }, { x: 0, y: 0, pt: null, w: 210.01 }, { x: 0, y: 0, pt: null, w: '40' },
+      { x: 0, y: 0, pt: null, size: 40 }, null, 'payee'
     ];
     for (const value of bad) {
       const res = await create(t, withField('payee', value));
@@ -184,7 +185,7 @@ describe('templates: validation', () => {
 
   it('checks the nudge', async () => {
     const t = await setupUser();
-    for (const nudge of [{ x: 20.01, y: 0 }, { x: 0, y: -20.01 }, { x: 0 }, { x: 0, y: 0, z: 0 }, [0, 0], null]) {
+    for (const nudge of [{ x: 25.01, y: 0 }, { x: 0, y: -25.01 }, { x: 0 }, { x: 0, y: 0, z: 0 }, [0, 0], null]) {
       const res = await create(t, { name: 'N', fields: sampleFields(), nudge });
       assert.equal(res.status, 400, JSON.stringify(nudge));
       assert.equal(res.json.field, 'nudge');
@@ -409,7 +410,7 @@ describe('templates: admin changes, revert and acknowledge', () => {
     assert.equal(events.items[0].userId, t.user.id);
     assert.equal(events.items[0].userEmail, null);
     assert.equal(events.items[0].templateId, tpl.id);
-    assert.equal(events.items[0].detail, 'Amount X 137.95 → 139.95');
+    assert.equal(events.items[0].detail, 'Amount X 13.8 cm → 14 cm');
     const activity = await readActivity(t.ctx, t.user.id);
     assert.equal(activity[0].action, 'user.reverted_admin_change');
     assert.equal(activity[0].revertable, false);
@@ -517,7 +518,7 @@ describe('templates: repository details', () => {
     b.fields.date.pt = 10;
     b.nudge.y = 1;
     assert.deepEqual(templates.changedKeys(a, b), ['date', 'figures', 'nudge']);
-    assert.equal(templates.describeChanges(a, b), 'Date size auto → 10; Amount X 139.95 → 137.95; Whole print Y 0 → 1');
+    assert.equal(templates.describeChanges(a, b), 'Date size auto → 10; Amount X 14 cm → 13.8 cm; Whole print Y 0 cm → 0.1 cm');
   });
 
   it('keeps two decimal places in the audit detail', () => {
@@ -525,7 +526,7 @@ describe('templates: repository details', () => {
     const b = structuredClone(a);
     a.fields.figures.x = 120;
     b.fields.figures.x = 96.55;
-    assert.equal(templates.describeChanges(a, b), 'Amount X 123.45 → 100');
+    assert.equal(templates.describeChanges(a, b), 'Amount X 12.35 cm → 10 cm');
   });
 
   it('removes the new file again when the index cannot be updated', async () => {
@@ -540,5 +541,306 @@ describe('templates: repository details', () => {
     assert.equal(res.status, 503);
     assert.equal(res.json.error, 'store_unavailable');
     assert.deepEqual([...t.store.dump().keys()].filter((p) => p.startsWith('templates/')), []);
+  });
+});
+
+// A template file as stored before cheque setup (version 1: no cheque, no
+// widths, no ready flag), written straight into the store with its index item.
+async function putLegacy(t, { nudge = { x: 0.5, y: -0.25 }, name = 'Old home', userId = t.user.id } = {}) {
+  const id = newId();
+  const at = new Date(t.clock.now()).toISOString();
+  const record = {
+    v: 1, id, name, fields: legacyFields(), nudge, rev: 4, createdAt: at, updatedAt: at,
+    updatedBy: 'user', origin: null, photoOnline: false
+  };
+  await t.ctx.secureStore.putJson(templates.templatePath(userId, id), record);
+  await t.ctx.secureStore.updateJson(templates.indexPath(userId), (current) => {
+    const items = current && Array.isArray(current.items) ? current.items : [];
+    items.push({ id, name, createdAt: at, updatedAt: at, updatedBy: 'user', rev: 4, origin: null, prevUntil: null, photoOnline: false });
+    return { v: 1, items };
+  });
+  await t.ctx.usage.flush();
+  return record;
+}
+
+async function rawTemplate(t, id) {
+  return (await t.ctx.secureStore.getJson(templates.templatePath(t.user.id, id))).value;
+}
+
+const OTHER = { bank: 'other', w: 180, h: 85, place: 'right' };
+
+describe('templates: cheque setup layout (version 2)', () => {
+  it('creates with the standard cheque, widths and ready false by default', async () => {
+    const t = await setupUser();
+    const body = newTemplateBody('Plain');
+    delete body.cheque;
+    const fields = sampleFields();
+    for (const k of Object.keys(fields)) delete fields[k].w;
+    const res = await api(t.app, 'POST', '/api/templates', { ...body, fields }, t.jar);
+    assert.equal(res.status, 201);
+    const tpl = res.json.template;
+    assert.deepEqual(tpl.cheque, standardCheque());
+    assert.equal(tpl.ready, false);
+    assert.deepEqual(tpl.fields, sampleFields());
+    assert.deepEqual(tpl.nudge, { x: 0, y: 0 });
+    assert.equal((await rawTemplate(t, tpl.id)).v, 2);
+
+    const other = await api(t.app, 'POST', '/api/templates', { ...newTemplateBody('Other'), cheque: OTHER, ready: true }, t.jar);
+    assert.equal(other.status, 201);
+    assert.deepEqual(other.json.template.cheque, OTHER);
+    assert.equal(other.json.template.ready, true);
+  });
+
+  it('validates the cheque and the ready flag', async () => {
+    const t = await setupUser();
+    const bad = [
+      { ...OTHER, w: 99 }, { ...OTHER, w: 211 }, { ...OTHER, h: 49 }, { ...OTHER, h: 121 },
+      { ...OTHER, bank: 'x' }, { ...OTHER, place: 'top' }, { ...OTHER, more: 1 }, null, 'enbd'
+    ];
+    for (const cheque of bad) {
+      const res = await api(t.app, 'POST', '/api/templates', { ...newTemplateBody('C'), cheque }, t.jar);
+      assert.equal(res.status, 400, JSON.stringify(cheque));
+      assert.equal(res.json.field, 'cheque');
+    }
+    for (const ready of ['yes', 1, null]) {
+      const res = await api(t.app, 'POST', '/api/templates', { ...newTemplateBody('R'), ready }, t.jar);
+      assert.equal(res.status, 400, JSON.stringify(ready));
+      assert.equal(res.json.field, 'ready');
+    }
+    const tpl = await createViaApi(t, 'Home');
+    const res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 1, fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque: { ...OTHER, h: 130 } }, t.jar);
+    assert.equal(res.status, 400);
+    assert.equal(res.json.field, 'cheque');
+  });
+
+  it('keeps the cheque when a save leaves it out; a cheque change clears ready, a position change keeps it', async () => {
+    const t = await setupUser();
+    const tpl = (await api(t.app, 'POST', '/api/templates', { ...newTemplateBody('Home'), ready: true }, t.jar)).json.template;
+    assert.equal(tpl.ready, true);
+    const fields = sampleFields();
+    fields.payee.w = 120;
+    let res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 1, fields, nudge: { x: 1, y: 0 } }, t.jar);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.equal(res.json.template.fields.payee.w, 120);
+    assert.equal(res.json.template.ready, true);
+
+    res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 2, fields, nudge: { x: 1, y: 0 }, cheque: { ...standardCheque(), place: 'left' } }, t.jar);
+    assert.equal(res.json.template.rev, 3);
+    assert.equal(res.json.template.cheque.place, 'left');
+    assert.equal(res.json.template.ready, false);
+
+    // ready: true marks it ready in the same write, with or without a cheque change.
+    res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 3, fields, nudge: { x: 1.5, y: 0 }, ready: true }, t.jar);
+    assert.equal(res.json.template.ready, true);
+    res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 4, fields, nudge: { x: 1.5, y: 0 }, cheque: OTHER, ready: true }, t.jar);
+    assert.equal(res.json.template.ready, true);
+    assert.deepEqual(res.json.template.cheque, OTHER);
+
+    // The same body again writes nothing.
+    const writes = t.store.writes;
+    res = await api(t.app, 'PUT', '/api/templates/' + tpl.id, { baseRev: 5, fields, nudge: { x: 1.5, y: 0 }, cheque: OTHER }, t.jar);
+    assert.equal(res.json.template.rev, 5);
+    assert.equal(t.store.writes, writes);
+  });
+
+  it('marks a template ready with one write, then with none', async () => {
+    const t = await setupUser();
+    const tpl = await createViaApi(t, 'Home');
+    await t.ctx.usage.flush();
+    let writes = t.store.writes;
+    let res = await api(t.app, 'POST', '/api/templates/' + tpl.id + '/ready', {}, t.jar);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json, { ok: true });
+    assert.equal(t.store.writes - writes, 1);
+    res = await api(t.app, 'GET', '/api/templates/' + tpl.id, undefined, t.jar);
+    assert.equal(res.json.template.ready, true);
+    assert.equal(res.json.template.rev, 1);
+
+    writes = t.store.writes;
+    res = await api(t.app, 'POST', '/api/templates/' + tpl.id + '/ready', {}, t.jar);
+    assert.equal(res.status, 200);
+    assert.equal(t.store.writes, writes);
+
+    assert.equal((await api(t.app, 'POST', '/api/templates/' + tpl.id + '/ready', { ready: true }, t.jar)).status, 400);
+    assert.equal((await api(t.app, 'POST', '/api/templates/' + newId() + '/ready', {}, t.jar)).status, 404);
+    const omar = await addSecondUser(t);
+    assert.equal((await api(t.app, 'POST', '/api/templates/' + tpl.id + '/ready', {}, omar.jar)).status, 404);
+  });
+
+  it('asks pages loaded before the layout change to reload (409 reload_required)', async () => {
+    const t = await setupUser();
+    const tpl = await createViaApi(t, 'Home');
+    const base = '/api/templates/' + tpl.id;
+    const body = { baseRev: 1, fields: sampleFields(), nudge: { x: 0, y: 0 } };
+    const calls = [
+      ['GET', base], ['POST', '/api/templates', newTemplateBody('Stale')], ['PUT', base, body],
+      ['POST', base + '/revert', {}], ['POST', base + '/ready', {}]
+    ];
+    for (const [method, path, b] of calls) {
+      const res = await api(t.app, method, path, b, t.jar, { layout: false });
+      assert.equal(res.status, 409, method + ' ' + path);
+      assert.deepEqual(res.json, { error: 'reload_required' });
+      const wrong = await api(t.app, method, path, b, t.jar, { layout: false, headers: { 'x-layout': '1' } });
+      assert.equal(wrong.status, 409, method + ' ' + path + ' v1');
+    }
+    const list = await api(t.app, 'GET', '/api/templates', undefined, t.jar, { layout: false });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.items.length, 1);
+    const now = await api(t.app, 'GET', base, undefined, t.jar);
+    assert.equal(now.json.template.rev, 1);
+    assert.equal(now.json.template.ready, false);
+  });
+});
+
+describe('templates: legacy (version 1) files', () => {
+  it('reads a legacy file normalised, with zero writes', async () => {
+    const t = await setupUser();
+    const old = await putLegacy(t);
+    const writes = t.store.writes;
+    const list = await api(t.app, 'GET', '/api/templates', undefined, t.jar);
+    assert.equal(list.json.items.length, 1);
+    for (let i = 0; i < 2; i++) {
+      const res = await api(t.app, 'GET', '/api/templates/' + old.id, undefined, t.jar);
+      assert.equal(res.status, 200);
+      const tpl = res.json.template;
+      assert.deepEqual(tpl.cheque, standardCheque());
+      assert.deepEqual(tpl.nudge, { x: 3.55, y: 0.1 });
+      assert.deepEqual(tpl.fields, sampleFields());
+      assert.equal(tpl.ready, true);
+      assert.equal(tpl.rev, 4);
+    }
+    assert.equal(t.store.writes, writes);
+    assert.equal((await rawTemplate(t, old.id)).v, 1);
+  });
+
+  it('writes version 2 on the first real save, nothing on a save without changes', async () => {
+    const t = await setupUser();
+    const old = await putLegacy(t);
+    const tpl = (await api(t.app, 'GET', '/api/templates/' + old.id, undefined, t.jar)).json.template;
+    let writes = t.store.writes;
+    let res = await api(t.app, 'PUT', '/api/templates/' + old.id, { baseRev: 4, fields: tpl.fields, nudge: tpl.nudge }, t.jar);
+    assert.equal(res.status, 200);
+    assert.equal(res.json.template.rev, 4);
+    assert.equal(t.store.writes, writes);
+    assert.equal((await rawTemplate(t, old.id)).v, 1);
+
+    const fields = structuredClone(tpl.fields);
+    fields.date.x = 121;
+    writes = t.store.writes;
+    res = await api(t.app, 'PUT', '/api/templates/' + old.id, { baseRev: 4, fields, nudge: tpl.nudge }, t.jar);
+    assert.equal(res.json.template.rev, 5);
+    assert.equal(res.json.template.ready, true);
+    const raw = await rawTemplate(t, old.id);
+    assert.equal(raw.v, 2);
+    assert.deepEqual(raw.cheque, standardCheque());
+    assert.deepEqual(raw.nudge, { x: 3.55, y: 0.1 });
+    assert.equal(raw.fields.payee.w, 144);
+    // Read again: the shift is not added twice.
+    res = await api(t.app, 'GET', '/api/templates/' + old.id, undefined, t.jar);
+    assert.deepEqual(res.json.template.nudge, { x: 3.55, y: 0.1 });
+  });
+
+  it('accepts a legacy shift of 20 mm (23.05 after normalisation) and refuses 25.01', async () => {
+    const t = await setupUser();
+    const old = await putLegacy(t, { nudge: { x: 20, y: -20 } });
+    let res = await api(t.app, 'GET', '/api/templates/' + old.id, undefined, t.jar);
+    assert.deepEqual(res.json.template.nudge, { x: 23.05, y: -19.65 });
+    const tpl = res.json.template;
+    const fields = structuredClone(tpl.fields);
+    fields.date.y = 124;
+    res = await api(t.app, 'PUT', '/api/templates/' + old.id, { baseRev: 4, fields, nudge: tpl.nudge }, t.jar);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.template.nudge, { x: 23.05, y: -19.65 });
+    assert.equal(res.json.template.fields.date.y, 124);
+    res = await api(t.app, 'PUT', '/api/templates/' + old.id, { baseRev: 5, fields, nudge: { x: 25.01, y: 0 } }, t.jar);
+    assert.equal(res.status, 400);
+    assert.equal(res.json.field, 'nudge');
+  });
+
+  it('acknowledge and the photo flag store the normalised record in their own write', async () => {
+    const t = await setupUser();
+    const old = await putLegacy(t);
+    await t.ctx.secureStore.updateJson(templates.templatePath(t.user.id, old.id), (v) => ({
+      ...v, origin: { kind: 'edited', at: v.updatedAt, note: null, changed: ['date'], ack: false }
+    }));
+    assert.equal((await api(t.app, 'POST', '/api/templates/' + old.id + '/ack', {}, t.jar)).status, 200);
+    let raw = await rawTemplate(t, old.id);
+    assert.equal(raw.v, 2);
+    assert.deepEqual(raw.nudge, { x: 3.55, y: 0.1 });
+    assert.equal(raw.origin.ack, true);
+
+    const other = await putLegacy(t, { name: 'Office' });
+    assert.equal(await templates.setPhotoFlag(t.ctx, t.user.id, other.id, true), true);
+    raw = await rawTemplate(t, other.id);
+    assert.equal(raw.v, 2);
+    assert.deepEqual(raw.cheque, standardCheque());
+    assert.deepEqual(raw.nudge, { x: 3.55, y: 0.1 });
+    assert.equal(raw.photoOnline, true);
+  });
+
+  it('counts a legacy template as ready: the ready route writes nothing', async () => {
+    const t = await setupUser();
+    const old = await putLegacy(t);
+    const writes = t.store.writes;
+    assert.equal((await api(t.app, 'POST', '/api/templates/' + old.id + '/ready', {}, t.jar)).status, 200);
+    assert.equal(t.store.writes, writes);
+  });
+
+  it('refuses a version 2 file with a damaged cheque', async () => {
+    const t = await setupUser();
+    const tpl = await createViaApi(t, 'Home');
+    await t.ctx.secureStore.updateJson(templates.templatePath(t.user.id, tpl.id), (v) => ({ ...v, cheque: { ...v.cheque, w: 5 } }));
+    await assert.rejects(templates.getTemplate(t.ctx, t.user.id, tpl.id), /malformed/);
+  });
+});
+
+describe('templates: revert restores the cheque and ready flag', () => {
+  it('brings back the kept cheque and ready flag', async () => {
+    const t = await setupUser();
+    const tpl = (await api(t.app, 'POST', '/api/templates', { ...newTemplateBody('Home'), ready: true }, t.jar)).json.template;
+    const found = await templates.getTemplate(t.ctx, t.user.id, tpl.id);
+    const keptUntil = new Date(t.clock.now() + 30 * DAY).toISOString();
+    await templates.keepPrevious(t.ctx, t.user.id, tpl.id, found.template, null, keptUntil);
+    const saved = await templates.saveTemplate(t.ctx, t.user.id, tpl.id, {
+      baseRev: 1, fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque: OTHER, updatedBy: 'admin',
+      origin: { kind: 'edited', at: new Date(t.clock.now()).toISOString(), note: null, changed: ['cheque'], ack: false },
+      prevUntil: keptUntil
+    });
+    assert.deepEqual(saved.cheque, OTHER);
+    assert.equal(saved.ready, false);
+    assert.deepEqual(saved.origin.changed, ['cheque']);
+    const res = await api(t.app, 'POST', '/api/templates/' + tpl.id + '/revert', { baseRev: 2 }, t.jar);
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json.template.cheque, standardCheque());
+    assert.equal(res.json.template.ready, true);
+  });
+});
+
+describe('templates: change details with widths and cheque', () => {
+  it('writes lengths in cm, with 0.001 cm when two look the same', () => {
+    assert.equal(templates.cmText(52), '5.2');
+    assert.equal(templates.cmText(100), '10');
+    assert.equal(templates.cmText(0), '0');
+    assert.equal(templates.cmText(-0.004), '0');
+    assert.equal(templates.cmText(-3.1), '-0.31');
+    assert.equal(templates.cmText(123.95), '12.4');
+    assert.equal(templates.cmPair(139.95, 137.95), '14 cm → 13.8 cm');
+    assert.equal(templates.cmPair(139.95, 139.97), '13.995 cm → 13.997 cm');
+    assert.equal(templates.cmPair(0, -0.05), '0 cm → -0.01 cm');
+    assert.equal(templates.cmPair(0, -0.04), '0 cm → -0.004 cm');
+    assert.equal(templates.chequeText({ bank: 'other', w: 182.5, h: 80, place: 'left' }), 'Other bank 18.25 × 8 cm, left');
+  });
+
+  it('lists and describes width and cheque changes', () => {
+    const a = { fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque: standardCheque() };
+    const b = structuredClone(a);
+    b.fields.date.w = 49;
+    b.cheque = OTHER;
+    assert.deepEqual(templates.changedKeys(a, b), ['date', 'cheque']);
+    assert.equal(templates.describeChanges(a, b),
+      'Date width 5.2 cm → 4.9 cm; Cheque Emirates NBD 19.5 × 9.5 cm, middle → Other bank 18 × 8.5 cm, right');
+    // Without a cheque on one side, the cheque is not compared.
+    assert.deepEqual(templates.changedKeys({ fields: a.fields, nudge: a.nudge }, b), ['date']);
   });
 });

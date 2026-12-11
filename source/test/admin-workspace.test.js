@@ -156,6 +156,23 @@ describe('admin workspace templates and photos', () => {
     assert.deepEqual((await adminApi(t, 'GET', WS + '/templates')).json.items, []);
   });
 
+  it('saves the cheque and marks a workspace template ready', async () => {
+    const t = await setupAdminApp();
+    const tpl = await wsCreate(t);
+    assert.equal(tpl.ready, false);
+    const cheque = { bank: 'other', w: 180, h: 85, place: 'left' };
+    let res = await adminApi(t, 'PUT', WS + '/templates/' + tpl.id, { baseRev: 1, fields: sampleFields(), nudge: { x: 0, y: 0 }, cheque });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json.template.cheque, cheque);
+    res = await adminApi(t, 'POST', WS + '/templates/' + tpl.id + '/ready', {});
+    assert.equal(res.status, 200, res.text);
+    res = await adminApi(t, 'GET', WS + '/templates/' + tpl.id);
+    assert.equal(res.json.template.ready, true);
+    const stale = await api(t.app, 'GET', WS + '/templates/' + tpl.id, undefined, t.admin.jar, { layout: false });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.json.error, 'reload_required');
+  });
+
   it('has no revert or ack routes and refuses unknown fields', async () => {
     const t = await setupAdminApp();
     const tpl = await wsCreate(t);

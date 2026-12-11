@@ -55,13 +55,17 @@
     transform: none;
   }
 
-  /* No cheque image and no photo on paper; the cheque sits at the calibrated offset. */
+  /* No cheque image and no photo on paper; the cheque sits at its placement
+     on the page (--cx, --cy) at its size (--cw, --ch). */
   #cheque,
-  #cheque.has-photo {
+  #cheque.has-photo,
+  #cheque.is-plain {
     background: none !important;
     box-shadow: none;
     left: var(--cx) !important;
     top: var(--cy) !important;
+    width: var(--cw) !important;
+    height: var(--ch) !important;
   }
 
   body.guide #cheque {
@@ -84,6 +88,57 @@
 
   body.guide .cal {
     display: block;
+  }
+
+  /* Test print on plain A4: positions in page mm are set by the page.
+     Lines are borders so they print without "background graphics". */
+  body.guide .testpage {
+    display: block;
+  }
+
+  .testpage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 210mm;
+    height: 297mm;
+    font: 9pt Arial, Helvetica, sans-serif;
+    color: #000;
+  }
+
+  .testpage > div {
+    position: absolute;
+  }
+
+  .testpage__feed,
+  .testpage__label,
+  .testpage__end {
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .testpage__label {
+    font-weight: 700;
+  }
+
+  .testpage__line {
+    height: 0;
+    border-top: 0.3mm solid #000;
+  }
+
+  .testpage__tick {
+    width: 0;
+    height: 3mm;
+    border-left: 0.3mm solid #000;
+    margin-left: -0.15mm;
+  }
+
+  .testpage__tick--end {
+    height: 5mm;
+  }
+
+  .testpage__steps p {
+    margin: 0 0 1.5mm;
   }
 
   .f.ghost {

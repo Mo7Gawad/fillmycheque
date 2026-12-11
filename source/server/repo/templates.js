@@ -3,23 +3,25 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { STANDARD_CHEQUE, formatCm, normaliseLayout } from '../../public/js/shared/cheque-geometry.js';
 import { LIMITS } from '../../public/js/shared/limits.js';
 import { isId, newId } from '../crypto/ids.js';
 import { HttpError } from '../http/respond.js';
 import { PreconditionFailedError, ServicePausedError, StoreUnavailableError } from '../storage/store.js';
-import { validFields, validNudge, validTemplateName } from '../validate.js';
+import { validCheque, validFields, validNudge, validTemplateName } from '../validate.js';
 import * as directory from './directory.js';
 
 /** Field keys in display order, plus the whole-print nudge. */
 export const FIELD_KEYS = Object.freeze(['date', 'payee', 'words1', 'words2', 'figures']);
-const CHANGE_KEYS = Object.freeze([...FIELD_KEYS, 'nudge']);
+const CHANGE_KEYS = Object.freeze([...FIELD_KEYS, 'nudge', 'cheque']);
 const LABELS = Object.freeze({
   date: 'Date',
   payee: 'Beneficiary',
   words1: 'Amount in words',
   words2: 'Amount in words line 2',
   figures: 'Amount',
-  nudge: 'Whole print'
+  nudge: 'Whole print',
+  cheque: 'Cheque'
 });
 const SAVE_RETRIES = 3;
 
@@ -133,21 +135,32 @@ function cleanIndex(value) {
 }
 
 /**
- * Normalises a stored template to SPEC 6.3.5. Positions are validated again
- * so a damaged file can never reach the print engine.
+ * Normalises a stored template to SPEC 6.3.5 (version 2). Positions are
+ * validated again so a damaged file can never reach the print engine. A
+ * template stored before cheque setup (version 1, no `cheque`) is read as
+ * the Emirates NBD cheque at the Middle with the old page offset moved into
+ * its shift, so it prints on the same spot (normaliseLayout). Nothing is
+ * written here: the normalised record is stored by the next write that
+ * happens anyway.
  * @param {object} t
  * @returns {object}
  */
-function cleanTemplate(t) {
+export function cleanTemplate(t) {
   const fields = validFields(t.fields);
   const nudge = validNudge(t.nudge);
   if (!fields || !nudge || !isId(t.id)) throw new TypeError('Stored template is malformed');
+  const hasCheque = t.cheque !== undefined && t.cheque !== null;
+  if (hasCheque && !validCheque(t.cheque)) throw new TypeError('Stored template is malformed');
+  const layout = normaliseLayout({ fields, nudge, cheque: t.cheque, ready: t.ready });
+  if (!validNudge(layout.nudge)) throw new TypeError('Stored template is malformed');
   return {
-    v: 1,
+    v: 2,
     id: t.id,
     name: String(t.name),
-    fields,
-    nudge,
+    cheque: layout.cheque,
+    fields: layout.fields,
+    nudge: layout.nudge,
+    ready: layout.ready,
     rev: Number.isInteger(t.rev) && t.rev > 0 ? t.rev : 1,
     createdAt: isoOrNull(t.createdAt),
     updatedAt: isoOrNull(t.updatedAt),
@@ -200,9 +213,22 @@ function sameNumber(a, b) {
 }
 
 /**
- * Lists the keys (five fields and 'nudge') whose positions differ.
- * @param {{ fields: object, nudge: object }} from
- * @param {{ fields: object, nudge: object }} to
+ * True when two cheques differ in bank, size or placement. A missing
+ * cheque on either side counts as unchanged.
+ * @param {object|undefined} a
+ * @param {object|undefined} b
+ * @returns {boolean}
+ */
+export function chequeChanged(a, b) {
+  if (!a || !b) return false;
+  return a.bank !== b.bank || a.w !== b.w || a.h !== b.h || a.place !== b.place;
+}
+
+/**
+ * Lists the keys (five fields, 'nudge' and 'cheque') whose positions,
+ * widths, sizes or cheque differ. Both sides are normalised records.
+ * @param {{ fields: object, nudge: object, cheque?: object }} from
+ * @param {{ fields: object, nudge: object, cheque?: object }} to
  * @returns {string[]}
  */
 export function changedKeys(from, to) {
@@ -210,34 +236,56 @@ export function changedKeys(from, to) {
   for (const key of FIELD_KEYS) {
     const a = from.fields[key];
     const b = to.fields[key];
-    if (a.x !== b.x || a.y !== b.y || !sameNumber(a.pt, b.pt)) out.push(key);
+    if (a.x !== b.x || a.y !== b.y || !sameNumber(a.w, b.w) || !sameNumber(a.pt, b.pt)) out.push(key);
   }
   if (from.nudge.x !== to.nudge.x || from.nudge.y !== to.nudge.y) out.push('nudge');
+  if (chequeChanged(from.cheque, to.cheque)) out.push('cheque');
   return out;
+}
+
+/**
+ * A stored length (mm) in the audit style: centimetres with up to two
+ * decimals, trailing zeros dropped ("13.8", "5.2", "0"). Three decimals
+ * keep 0.01 mm steps apart when asked.
+ * @param {number} value mm
+ * @param {2|3} [decimals]
+ * @returns {string}
+ */
+export function cmText(value, decimals = 2) {
+  return formatCm(value, decimals).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+/**
+ * A change of a length in the audit style: "13.8 cm → 14 cm". Two values
+ * that look the same at 0.01 cm are shown with 0.001 cm.
+ * @param {number} a mm
+ * @param {number} b mm
+ * @returns {string}
+ */
+export function cmPair(a, b) {
+  const same = cmText(a) === cmText(b);
+  const show = (v) => cmText(v, same ? 3 : 2) + ' cm';
+  return show(a) + ' → ' + show(b);
+}
+
+/**
+ * The cheque in the audit style: "Emirates NBD 19.5 × 9.5 cm, middle".
+ * @param {{ bank: string, w: number, h: number, place: string }} c
+ * @returns {string}
+ */
+export function chequeText(c) {
+  return (c.bank === 'enbd' ? 'Emirates NBD ' : 'Other bank ') + cmText(c.w) + ' × ' + cmText(c.h) + ' cm, ' + c.place;
 }
 
 function size(pt) {
   return pt === null ? 'auto' : String(pt);
 }
 
-// Up to 0.01 mm, so a stored value such as 123.45 is not rounded away.
-function mm(value) {
-  const hundredth = Math.round(value * 100) / 100;
-  return String(Object.is(hundredth, -0) ? 0 : hundredth);
-}
-
-// Two values that look the same at 0.01 mm are shown with 0.001 mm.
-function mmPair(a, b) {
-  const left = mm(a);
-  const right = mm(b);
-  return left === right ? a.toFixed(3) + ' → ' + b.toFixed(3) : left + ' → ' + right;
-}
-
 /**
  * Describes the position changes for the audit log and activity list, in
  * the coordinates the position editor shows (stored value plus the scan
- * offset, so the text matches the support-mode entries), for example
- * "Amount X 139.9 → 137.9". At most 300 characters.
+ * offset, so the text matches the support-mode entries), in centimetres,
+ * for example "Amount X 13.99 cm → 13.79 cm". At most 300 characters.
  * @param {{ fields: object, nudge: object }} from
  * @param {{ fields: object, nudge: object }} to
  * @returns {string|null} null when nothing changed
@@ -245,12 +293,17 @@ function mmPair(a, b) {
 export function describeChanges(from, to) {
   const parts = [];
   for (const key of changedKeys(from, to)) {
+    if (key === 'cheque') {
+      parts.push(LABELS.cheque + ' ' + chequeText(from.cheque) + ' → ' + chequeText(to.cheque));
+      continue;
+    }
     const a = key === 'nudge' ? from.nudge : from.fields[key];
     const b = key === 'nudge' ? to.nudge : to.fields[key];
     const dx = key === 'nudge' ? 0 : LIMITS.scanDx;
     const dy = key === 'nudge' ? 0 : LIMITS.scanDy;
-    if (a.x !== b.x) parts.push(LABELS[key] + ' X ' + mmPair(a.x + dx, b.x + dx));
-    if (a.y !== b.y) parts.push(LABELS[key] + ' Y ' + mmPair(a.y + dy, b.y + dy));
+    if (a.x !== b.x) parts.push(LABELS[key] + ' X ' + cmPair(a.x + dx, b.x + dx));
+    if (a.y !== b.y) parts.push(LABELS[key] + ' Y ' + cmPair(a.y + dy, b.y + dy));
+    if (key !== 'nudge' && !sameNumber(a.w, b.w)) parts.push(LABELS[key] + ' width ' + cmPair(a.w, b.w));
     if (key !== 'nudge' && !sameNumber(a.pt, b.pt)) parts.push(LABELS[key] + ' size ' + size(a.pt) + ' → ' + size(b.pt));
   }
   if (!parts.length) return null;
@@ -344,7 +397,8 @@ async function writeIndexItem(ctx, userId, t, extra = {}) {
  * file is removed again and the request answers 503.
  * @param {{ secureStore: object, clock: { now(): number }, log: object }} ctx
  * @param {string} userId
- * @param {{ name: string, fields: object, nudge: object, origin?: object|null, updatedBy?: 'user'|'admin' }} input
+ * @param {{ name: string, fields: object, nudge: object, cheque?: object, ready?: boolean, origin?: object|null,
+ *   updatedBy?: 'user'|'admin' }} input `cheque` absent gives the standard cheque; `ready` defaults to false
  * @param {{ directory?: boolean }} [opts] directory: false skips the user
  *   directory's template count (the admin's own workspace has no entry)
  * @returns {Promise<object>} the template record
@@ -353,17 +407,20 @@ export async function createTemplate(ctx, userId, input, opts = {}) {
   const name = validTemplateName(input.name);
   const fields = validFields(input.fields);
   const nudge = validNudge(input.nudge);
-  if (!name || !fields || !nudge) throw new TypeError('Template input must be validated first');
+  const cheque = input.cheque === undefined ? { ...STANDARD_CHEQUE } : validCheque(input.cheque);
+  if (!name || !fields || !nudge || !cheque) throw new TypeError('Template input must be validated first');
   const { index } = await getIndex(ctx, userId);
   checkCanAdd(index, name);
 
   const nowIso = new Date(ctx.clock.now()).toISOString();
   const template = {
-    v: 1,
+    v: 2,
     id: newId(),
     name,
+    cheque,
     fields,
     nudge,
+    ready: input.ready === true,
     rev: 1,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -392,8 +449,8 @@ export async function createTemplate(ctx, userId, input, opts = {}) {
 }
 
 /**
- * Saves new positions (and optionally a new name) on top of revision
- * `baseRev`. The template is read fresh; a different rev, or a write that
+ * Saves new positions (and optionally a new name and cheque) on top of
+ * revision `baseRev`. The template is read fresh; a different rev, or a write that
  * loses the ETag race to a real save, gives ConflictError. Every save that
  * writes adds one to `rev`; a user save identical to the stored template
  * writes nothing and returns it unchanged.
@@ -401,20 +458,26 @@ export async function createTemplate(ctx, userId, input, opts = {}) {
  * Badge rule (SPEC 6.3.4): when `origin` is not given (a user save), a save
  * that changes positions clears the admin tag; a save without changes keeps
  * it, marked as seen. Admin saves pass the new `origin` explicitly and may
- * set `prevUntil` for the index.
+ * set `prevUntil` for the index. A changed cheque counts as a position
+ * change.
+ *
+ * Ready rule: `ready: true` marks the template ready in the same write;
+ * otherwise a changed cheque (bank, size or placement) clears it and any
+ * other change keeps it.
  *
  * @param {{ secureStore: object, clock: { now(): number }, log: object }} ctx
  * @param {string} userId
  * @param {string} templateId
- * @param {{ baseRev: number, name?: string, fields: object, nudge: object, updatedBy?: 'user'|'admin',
- *   origin?: object|null, prevUntil?: string|null }} input
+ * @param {{ baseRev: number, name?: string, fields: object, nudge: object, cheque?: object, ready?: boolean,
+ *   updatedBy?: 'user'|'admin', origin?: object|null, prevUntil?: string|null }} input `cheque` absent keeps the stored one
  * @returns {Promise<object|null>} the saved template, or null when it does not exist
  */
 export async function saveTemplate(ctx, userId, templateId, input) {
   const fields = validFields(input.fields);
   const nudge = validNudge(input.nudge);
   const name = input.name === undefined ? undefined : validTemplateName(input.name);
-  if (!fields || !nudge || name === null || !Number.isInteger(input.baseRev)) {
+  const cheque = input.cheque === undefined ? undefined : validCheque(input.cheque);
+  if (!fields || !nudge || name === null || cheque === null || !Number.isInteger(input.baseRev)) {
     throw new TypeError('Template input must be validated first');
   }
 
@@ -433,10 +496,14 @@ export async function saveTemplate(ctx, userId, templateId, input) {
       nameChecked = true;
     }
 
-    const moved = changedKeys(t, { fields, nudge }).length > 0;
-    // A user save that changes nothing (same name, positions and nudge, and
-    // no unseen admin tag to mark) costs no write and keeps the revision.
-    if (input.origin === undefined && !moved && newName === t.name && (!t.origin || t.origin.ack)) {
+    const newCheque = cheque === undefined ? t.cheque : cheque;
+    const moved = changedKeys(t, { fields, nudge, cheque: newCheque }).length > 0;
+    const ready = input.ready === true ? true : (chequeChanged(t.cheque, newCheque) ? false : t.ready);
+    // A user save that changes nothing (same name, positions, cheque and
+    // ready flag, and no unseen admin tag to mark) costs no write and keeps
+    // the revision. A legacy file stays as it is and is normalised again on
+    // the next read, with the same result.
+    if (input.origin === undefined && !moved && newName === t.name && ready === t.ready && (!t.origin || t.origin.ack)) {
       return t;
     }
 
@@ -448,8 +515,10 @@ export async function saveTemplate(ctx, userId, templateId, input) {
     const next = {
       ...t,
       name: newName,
+      cheque: newCheque,
       fields,
       nudge,
+      ready,
       rev: t.rev + 1,
       updatedAt: new Date(ctx.clock.now()).toISOString(),
       updatedBy: by(input.updatedBy),
@@ -511,7 +580,7 @@ export async function getPrevious(ctx, userId, templateId) {
 
 /**
  * Restores the version kept before an admin overwrite: its name (unless
- * another template now uses it), positions and nudge come back as a new
+ * another template now uses it), cheque, positions, nudge and ready flag come back as a new
  * revision saved by the user, the admin tag is cleared, the kept copy is
  * deleted and `prevUntil` is cleared.
  * @param {{ secureStore: object, clock: { now(): number }, log: object }} ctx
@@ -537,8 +606,10 @@ export async function revert(ctx, userId, templateId, opts = {}) {
   const next = {
     ...t,
     name,
+    cheque: prev.template.cheque,
     fields: prev.template.fields,
     nudge: prev.template.nudge,
+    ready: prev.template.ready,
     rev: t.rev + 1,
     updatedAt: new Date(ctx.clock.now()).toISOString(),
     updatedBy: 'user',
@@ -586,6 +657,29 @@ export async function ack(ctx, userId, templateId) {
     throw indexFailure(ctx, err, userId, templateId);
   }
   return true;
+}
+
+/**
+ * Marks a template "printer ready" after the user confirmed a test print.
+ * Only the template file is written (no `rev` change, the index is not
+ * touched); a template that is already ready is not written at all.
+ * @param {{ secureStore: object }} ctx
+ * @param {string} userId
+ * @param {string} templateId
+ * @returns {Promise<boolean|undefined>} true when written, undefined when
+ *   it was already ready, false when the template does not exist
+ */
+export async function markReady(ctx, userId, templateId) {
+  if (!isId(templateId)) return false;
+  const out = await ctx.secureStore.updateJson(templatePath(userId, templateId), (value) => {
+    if (!value || value.id !== templateId) return undefined;
+    const t = cleanTemplate(value);
+    if (t.ready) return undefined;
+    t.ready = true;
+    return t;
+  });
+  if (!out.value || out.value.id !== templateId) return false;
+  return out.changed ? true : undefined;
 }
 
 /**

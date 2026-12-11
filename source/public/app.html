@@ -41,6 +41,9 @@
           <a class="menu__item" href="#profile/activity" id="menu-activity"><span data-i18n="app.profile.activityRow">Admin activity</span>
             <span class="badge badge--warn menu__badge" id="menu-activity-badge" hidden></span></a>
           <hr class="menu__sep">
+          <p class="menu__head" data-i18n="app.menu.help">Help</p>
+          <a class="menu__item" href="#guide" id="menu-guide" data-i18n="app.menu.guide">Printing guide</a>
+          <hr class="menu__sep">
           <button class="menu__item" type="button" id="menu-logout" data-i18n="app.menu.logout">Log out</button>
         </div>
       </div>
@@ -62,8 +65,8 @@
           <div class="skeleton tplbar__skel-b"></div>
         </div>
         <div id="tpl-empty" class="tplbar__empty" hidden>
-          <p data-i18n="app.bar.empty">You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
-          <button class="btn btn-primary" id="tpl-start" type="button" data-i18n="app.bar.start">Start from standard layout</button>
+          <p data-i18n="app.bar.empty">You have no templates yet. Tell us which cheque you use and do a test print on plain A4.</p>
+          <button class="btn btn-primary" id="tpl-start" type="button" data-i18n="app.bar.start">Set up my cheque</button>
         </div>
         <div id="tpl-error" class="tplbar__error" hidden>
           <div id="tpl-error-msg" class="status-region"></div>
@@ -77,6 +80,9 @@
         </div>
         <div id="tpl-msg" class="status-region"></div>
       </section>
+
+      <!-- Get your printer ready (rendered by setup.js) -->
+      <section id="setup-card" class="card setup-card" aria-labelledby="setup-title" hidden></section>
 
       <!-- Cheque details: stay on this device unless saved as a record -->
       <section class="card form-card" aria-label="Cheque details" data-i18n-attr="aria-label:app.form.label">
@@ -113,8 +119,13 @@
 
       <div class="actions" id="print-actions">
         <button class="btn" id="guideBtn" type="button"><span class="only-wide" data-i18n="app.print.testLong">1. Test print (plain paper)</span><span class="only-narrow" data-i18n="app.print.test">Test print</span></button>
-        <button class="btn btn-primary" id="printBtn" type="button"><span class="only-wide" data-i18n="app.print.printLong">2. Print cheque</span><span class="only-narrow" data-i18n="app.print.print">Print cheque</span></button>
+        <button class="btn btn-primary" id="printBtn" type="button" aria-keyshortcuts="Control+Enter Meta+Enter"><span class="only-wide" data-i18n="app.print.printLong">2. Print cheque</span><span class="only-narrow" data-i18n="app.print.print">Print cheque</span></button>
       </div>
+      <p class="muted small print-shortcut only-wide" id="printShortcut" data-i18n="app.print.shortcut" data-i18n-args='{"keys":"Ctrl+Enter"}'>Shortcut: Ctrl+Enter prints</p>
+      <details class="print-reminder" id="print-reminder" hidden>
+        <summary data-i18n="app.printHelp.reminder">Print window: A4 · Scale 100% · Margins None · Headers and footers off</summary>
+        <div class="print-reminder__body" id="print-reminder-body"></div>
+      </details>
 
       <!-- The cheque is laid out as it prints: never mirrored. -->
       <div class="preview" id="preview" dir="ltr">
@@ -135,10 +146,10 @@
             <h2 class="pos__title" id="pos-title" data-i18n="app.pos.title">Text positions</h2>
             <label class="lock tick" for="posUnlock"><input type="checkbox" id="posUnlock" autocomplete="off"> <span id="lockTxt" data-i18n="app.pos.locked">🔒 Locked – tick to edit</span></label>
           </div>
-          <p class="muted small pos__help" data-i18n="app.pos.help">mm from the cheque's left edge / top edge to the start of the text and its baseline; 1 cm = 10 mm. Text size in points: the box shows the size in use; type a number to fix it, clear the box to go back to auto.</p>
+          <p class="muted small pos__help" data-i18n="app.pos.help">Centimetres from the cheque's left edge / top edge to the start of the text and its baseline, and the room the text may use. Text size in points: the box shows the size in use; type a number to fix it, clear the box to go back to auto.</p>
           <div class="pos-table-wrap only-wide">
             <table class="pos-table">
-              <thead><tr><th scope="col" data-i18n="admin.support.colText">Text</th><th scope="col" data-i18n="app.pos.colX">Across (X)</th><th scope="col" data-i18n="app.pos.colY">Down (Y)</th><th scope="col" data-i18n="app.pos.colPt">Text size</th></tr></thead>
+              <thead><tr><th scope="col" data-i18n="admin.support.colText">Text</th><th scope="col" data-i18n="app.pos.colX">Across (X)</th><th scope="col" data-i18n="app.pos.colY">Down (Y)</th><th scope="col" data-i18n="app.pos.colW">Width</th><th scope="col" data-i18n="app.pos.colPt">Text size</th></tr></thead>
               <tbody id="posBody"></tbody>
             </table>
           </div>
@@ -158,12 +169,12 @@
             <summary><span data-i18n="app.pos.shifted">Print comes out shifted? Adjust here</span> <span class="muted" data-i18n="app.pos.shiftedNote">(most people never need this)</span></summary>
             <div class="nudge">
               <div class="nudge__pair">
-                <label class="label" for="nx" data-i18n="app.pos.nudgeX">Move text right (mm, negative = left)</label>
-                <input class="input input-num" id="nx" type="text" inputmode="decimal" dir="ltr" step="0.5" min="-20" max="20" value="0">
+                <label class="label" for="nx" data-i18n="app.pos.nudgeX">Move text right (cm, negative = left)</label>
+                <input class="input input-num" id="nx" type="text" inputmode="decimal" dir="ltr" step="0.01" min="-2.5" max="2.5" value="0.00">
               </div>
               <div class="nudge__pair">
-                <label class="label" for="ny" data-i18n="app.pos.nudgeY">Move text down (mm, negative = up)</label>
-                <input class="input input-num" id="ny" type="text" inputmode="decimal" dir="ltr" step="0.5" min="-20" max="20" value="0">
+                <label class="label" for="ny" data-i18n="app.pos.nudgeY">Move text down (cm, negative = up)</label>
+                <input class="input input-num" id="ny" type="text" inputmode="decimal" dir="ltr" step="0.01" min="-2.5" max="2.5" value="0.00">
               </div>
               <span class="badge badge--warn" id="nudge-admin" hidden>⚠ <span data-i18n="app.pos.changedByAdmin">changed by admin</span></span>
             </div>
@@ -202,7 +213,7 @@
           <li data-i18n="app.how.step3">In the print dialog: choose your printer, scale <b data-slot="scale" data-i18n="app.how.scale">100% / Default</b> (not "Fit to page"), margins <b data-slot="margins" data-i18n="app.how.margins">None</b>, headers and footers <b data-slot="headers" data-i18n="app.how.headers">off</b>, <b data-slot="colour" data-i18n="app.how.colour">Black &amp; white</b>. Paper size <b data-slot="paper">A4</b>, layout <b data-slot="layout" data-i18n="app.how.layout">Portrait</b>.</li>
           <li data-i18n="app.how.step4">Check the printed cheque, then sign it by hand. If anything is misaligned, destroy that cheque and use a new one. Don't correct it.</li>
         </ol>
-        <p data-i18n="app.how.before"><b data-slot="lead" data-i18n="app.how.beforeLead">Before using a real cheque:</b> cut a piece of plain paper to the cheque's size (195 × 95 mm), load it the same way and click <i data-slot="test" data-i18n="app.print.test">Test print</i>. Hold it over a cheque against a light. If the text is off, move it in Text positions or use "Print comes out shifted?" and test again.</p>
+        <p data-i18n="app.how.before"><b data-slot="lead" data-i18n="app.how.beforeLead">Before using a real cheque:</b> print the test page on plain A4 (<i data-slot="test" data-i18n="app.print.test">Test print</i>), lay your cheque on the outline and hold both to a window. See the <a data-slot="guide" href="#guide" data-i18n="app.menu.guide">Printing guide</a> for pictures.</p>
       </section>
     </section>
 
@@ -211,10 +222,10 @@
       <div class="card">
         <div class="row row-between list-head">
           <h1 class="list-title" id="templates-title" tabindex="-1" data-i18n="app.menu.templates">My templates</h1>
-          <button class="btn btn-primary btn-sm" id="tpl-new" type="button" data-i18n="app.list.new">+ New from standard layout</button>
+          <button class="btn btn-primary btn-sm" id="tpl-new" type="button" data-i18n="app.list.new">+ New template</button>
         </div>
         <div id="tpl-list-msg" class="status-region"></div>
-        <p class="muted" id="tpl-list-empty" hidden data-i18n="app.bar.empty">You have no templates yet. Start from the standard cheque layout, do a test print on plain paper, then save it.</p>
+        <p class="muted" id="tpl-list-empty" hidden data-i18n="app.bar.empty">You have no templates yet. Tell us which cheque you use and do a test print on plain A4.</p>
         <ul class="tpl-list" id="tpl-list"></ul>
         <p class="list-back"><a href="#main"><span class="icon-dir" aria-hidden="true">← </span><span data-i18n="app.main.backToPrinting">Back to printing</span></a></p>
       </div>
@@ -225,6 +236,26 @@
       <div id="cheques-root" class="cheques-root">
         <div class="card">
           <h1 class="list-title" id="cheques-title" tabindex="-1" data-i18n="app.cheques.title">Cheque records</h1>
+          <p class="muted" role="status" data-i18n="common.loading">Loading…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Cheque setup: measure wizard and adjust screen (rendered by setup.js) ===================== -->
+    <section id="view-setup" class="view" aria-labelledby="setup-view-title" hidden>
+      <div id="setup-root" class="setup-root">
+        <div class="card">
+          <h1 id="setup-view-title" tabindex="-1" data-i18n="app.wiz.title">Measure my cheque</h1>
+          <p class="muted" role="status" data-i18n="common.loading">Loading…</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== Printing guide (rendered by guide.js) ===================== -->
+    <section id="view-guide" class="view" aria-labelledby="guide-title" hidden>
+      <div id="guide-root" class="guide-root">
+        <div class="card">
+          <h1 id="guide-title" tabindex="-1" data-i18n="app.guide.title">Printing guide</h1>
           <p class="muted" role="status" data-i18n="common.loading">Loading…</p>
         </div>
       </div>

@@ -5,13 +5,18 @@
 
 import { createCheque, FIELD_KEYS } from '../app/cheque.js';
 import { base64ToBlob, blobToBase64, shrinkToJpeg } from '../app/photos.js';
-import { describeEdits, OFF, POS_LABELS, r2, rangeText, SHORT_LABELS, snapshot } from '../app/positions.js';
+import {
+  cmShort, cmText, describeEdits, nudgeRangeText, POS_LABELS, rangeText, shownCm, SHORT_LABELS, snapshot, storedFromCm
+} from '../app/positions.js';
+import { PLACE_KEYS } from '../app/setup-art.js';
+import { placePicker } from '../app/setup.js';
 import { confirmDialog } from '../lib/dialog.js';
 import { h, replaceChildren } from '../lib/dom.js';
 import { bindAttr, onLangChange, t, tNodes, tParts } from '../lib/i18n.js';
 import { numberField, withSpinButtons } from '../lib/number-field.js';
 import { clearStatus, showStatus } from '../lib/status.js';
 import { charCount } from '../lib/validate.js';
+import { ENBD, fieldWidth, formatCm, parseCm, STANDARD_CHEQUE } from '../shared/cheque-geometry.js';
 import { LIMITS } from '../shared/limits.js';
 import { showAdminError } from './messages.js';
 import { call } from './state.js';
@@ -70,8 +75,108 @@ export function noteCounter(text) {
   return t('common.counter', { n: charCount(text), max: LIMITS.supportNoteMax });
 }
 
+/** Names of the banks, by bank. */
+export const BANK_KEYS = Object.freeze({ enbd: 'app.setup.enbd', other: 'app.setup.other' });
+
+/**
+ * The cheque after choosing a bank: Emirates NBD fills its size (19.5 x
+ * 9.5 cm); the placement and the text positions are kept (the admin edits
+ * them in the table).
+ * @param {{ bank: string, w: number, h: number, place: string }} cheque
+ * @param {'enbd'|'other'} bank
+ * @returns {{ bank: string, w: number, h: number, place: string }}
+ */
+export function withBank(cheque, bank) {
+  return bank === 'enbd' ? { ...cheque, bank: 'enbd', w: ENBD.w, h: ENBD.h } : { ...cheque, bank: 'other' };
+}
+
+/**
+ * A cheque width ('w') or height ('h') typed in cm, as stored (mm), or null
+ * when it is not a number or outside the limits.
+ * @param {'w'|'h'} axis
+ * @param {string} text
+ * @returns {number|null}
+ */
+export function chequeSizeFromCm(axis, text) {
+  const mm = parseCm(text);
+  if (mm === null) return null;
+  const [min, max] = axis === 'w' ? [LIMITS.chequeWMin, LIMITS.chequeWMax] : [LIMITS.chequeHMin, LIMITS.chequeHMax];
+  return mm >= min && mm <= max ? mm : null;
+}
+
+/**
+ * Message for a cheque size outside the limits, in cm.
+ * @returns {string}
+ */
+export function chequeRangeText() {
+  return t('admin.support.rangeCheque', {
+    wmin: cmShort(LIMITS.chequeWMin), wmax: cmShort(LIMITS.chequeWMax),
+    hmin: cmShort(LIMITS.chequeHMin), hmax: cmShort(LIMITS.chequeHMax)
+  });
+}
+
+/**
+ * A cheque in words: "Emirates NBD, 19.5 × 9.5 cm, Middle".
+ * @param {{ bank: string, w: number, h: number, place: string }} c
+ * @returns {string}
+ */
+export function chequeLabel(c) {
+  return t('detail.chequeValue', {
+    bank: t(BANK_KEYS[c.bank] || BANK_KEYS.other), w: cmShort(c.w), h: cmShort(c.h), place: t(PLACE_KEYS[c.place] || PLACE_KEYS.middle)
+  });
+}
+
+/**
+ * True when two cheques differ in bank, size or placement.
+ * @param {object|undefined} a
+ * @param {object|undefined} b
+ * @returns {boolean}
+ */
+function chequeDiffers(a, b) {
+  if (!a || !b) return false;
+  return a.bank !== b.bank || a.w !== b.w || a.h !== b.h || a.place !== b.place;
+}
+
+/**
+ * The edits of the support view in words: positions, widths, sizes and
+ * shift as the app words them (cm), then the cheque, e.g. "Date Width
+ * 5.20 cm → 4.90 cm; Cheque Emirates NBD, 19.5 × 9.5 cm, Middle → Other
+ * bank, 18 × 8.5 cm, Right side".
+ * @param {{ fields: object, nudge: object, cheque?: object }} from
+ * @param {{ fields: object, nudge: object, cheque?: object }} to
+ * @returns {string} empty when nothing changed
+ */
+export function supportEdits(from, to) {
+  const parts = [];
+  const text = describeEdits(from, to);
+  if (text) parts.push(text);
+  if (chequeDiffers(from.cheque, to.cheque)) {
+    parts.push(t('detail.change', { what: t(SHORT_LABELS.cheque), from: chequeLabel(from.cheque), to: chequeLabel(to.cheque) }));
+  }
+  return parts.join(t('detail.separator'));
+}
+
+/**
+ * The read-only line "Printer ready: Yes / Not yet".
+ * @param {boolean} ready
+ * @returns {string}
+ */
+export function readyText(ready) {
+  return t('admin.support.ready', { state: t(ready ? 'admin.support.readyYes' : 'admin.support.readyNo') });
+}
+
+/**
+ * The template's layout as the support view edits it: positions, widths
+ * and shift as saved, and its cheque (the standard one when missing).
+ * @param {{ fields: object, nudge: object, cheque?: object }} template
+ * @returns {{ fields: object, nudge: object, cheque: object }}
+ */
+export function supportModel(template) {
+  return { ...snapshot(template), cheque: { ...(template.cheque || STANDARD_CHEQUE) } };
+}
+
 const ROWS = [...FIELD_KEYS];
-const RANGE = { x: [LIMITS.fieldXMin, LIMITS.fieldXMax], y: [LIMITS.fieldYMin, LIMITS.fieldYMax] };
+const AXES = Object.freeze(['x', 'y', 'w']);
 
 function setInvalid(el, on) {
   if (on) el.setAttribute('aria-invalid', 'true');
@@ -126,11 +231,36 @@ export function createSupportView(options) {
   const photoTools = h('div', { class: 'support-photo-tools', hidden: true }, photoFile, photoPick,
     h('span', { class: 'muted small', i18n: 'admin.support.photoShrink' }));
 
+  // Cheque: bank, size (cm, one decimal) and placement on the page.
+  const bankSelect = h('select', { class: 'input', id: 'sup-bank' },
+    h('option', { value: 'enbd', i18n: BANK_KEYS.enbd }),
+    h('option', { value: 'other', i18n: BANK_KEYS.other }));
+  const sizeInput = (id, axis) => numberField(h('input', { class: 'input input-num', id, type: 'text', dir: 'ltr', step: '0.1',
+    min: cmShort(axis === 'w' ? LIMITS.chequeWMin : LIMITS.chequeHMin), max: cmShort(axis === 'w' ? LIMITS.chequeWMax : LIMITS.chequeHMax) }));
+  const chequeW = sizeInput('sup-cw', 'w');
+  const chequeH = sizeInput('sup-ch', 'h');
+  const placeWrap = h('div', { class: 'support-place' });
+  const readyLine = h('p', { class: 'support-ready', id: 'sup-ready' });
+  const chequeNote = h('p', { class: 'pos-note', 'aria-live': 'polite' });
+  const chequeCard = h('section', { class: 'card support-cheque', 'aria-labelledby': 'support-cheque-title' },
+    h('h2', { id: 'support-cheque-title', i18n: 'admin.support.cheque' }),
+    readyLine,
+    h('div', { class: 'support-cheque__grid' },
+      h('div', { class: 'field' }, h('label', { class: 'label', for: 'sup-bank', i18n: 'admin.support.bank' }), bankSelect),
+      h('div', { class: 'field' }, h('label', { class: 'label', for: 'sup-cw', i18n: 'admin.support.chequeW' }), withSpinButtons(chequeW)),
+      h('div', { class: 'field' }, h('label', { class: 'label', for: 'sup-ch', i18n: 'admin.support.chequeH' }), withSpinButtons(chequeH))),
+    chequeNote,
+    placeWrap,
+    h('p', { class: 'muted small', i18n: 'admin.support.chequeHint' }));
+
   const posTitle = h('h2', { id: 'support-pos-title' });
   const posReason = h('div', { class: 'status-region' });
   const posBody = h('tbody');
-  const nudgeX = numberField(h('input', { class: 'input input-num', id: 'sup-nx', type: 'text', dir: 'ltr', step: '0.5', min: '-20', max: '20' }));
-  const nudgeY = numberField(h('input', { class: 'input input-num', id: 'sup-ny', type: 'text', dir: 'ltr', step: '0.5', min: '-20', max: '20' }));
+  // The shift in cm with two decimals (stored in mm).
+  const nudgeInput = (id) => numberField(h('input', { class: 'input input-num', id, type: 'text', dir: 'ltr', step: '0.01',
+    min: '-' + cmShort(LIMITS.nudgeMax), max: cmShort(LIMITS.nudgeMax) }));
+  const nudgeX = nudgeInput('sup-nx');
+  const nudgeY = nudgeInput('sup-ny');
   const posNote = h('p', { class: 'pos-note', 'aria-live': 'polite' });
   const changes = h('p', { class: 'changes', 'aria-live': 'polite' });
   const posCard = h('section', { class: 'card', 'aria-labelledby': 'support-pos-title' },
@@ -143,6 +273,7 @@ export function createSupportView(options) {
           h('th', { scope: 'col', i18n: 'admin.support.colText' }),
           h('th', { scope: 'col' }, h('span', { class: 'only-wide', i18n: 'admin.support.colX' }), h('span', { class: 'only-narrow', i18n: 'admin.support.colXShort' })),
           h('th', { scope: 'col' }, h('span', { class: 'only-wide', i18n: 'admin.support.colY' }), h('span', { class: 'only-narrow', i18n: 'admin.support.colYShort' })),
+          h('th', { scope: 'col', i18n: 'admin.support.colW' }),
           h('th', { scope: 'col' }, h('span', { class: 'only-wide', i18n: 'admin.support.colPt' }), h('span', { class: 'only-narrow', i18n: 'app.pos.pt' })))),
         posBody)),
     h('div', { class: 'nudge support-nudge' },
@@ -184,7 +315,7 @@ export function createSupportView(options) {
     h('div', { class: 'row save-actions' }, saveBtn, reloadBtn));
   const readOnlyPanel = h('section', { class: 'card save-panel', hidden: true });
 
-  const main = h('div', { class: 'support-main' }, preview, photoInfo, photoTools, posCard, savePanel, readOnlyPanel);
+  const main = h('div', { class: 'support-main' }, preview, photoInfo, photoTools, chequeCard, posCard, savePanel, readOnlyPanel);
   const layout = h('div', { class: 'support-layout' }, side, main);
   const title = h('h1', { class: 'sr-only', id: 'support-title', tabIndex: -1, i18n: 'admin.support.title' });
   replaceChildren(root, title, status, empty, layout);
@@ -194,7 +325,7 @@ export function createSupportView(options) {
   // ---------- State ----------
   let session = null; // { user, items }
   let current = null; // template from the server
-  let model = null; // { fields, nudge } being edited
+  let model = null; // { fields, nudge, cheque } being edited
   let base = null;
   let photoUrl = null;
   let busy = false;
@@ -219,7 +350,7 @@ export function createSupportView(options) {
 
   // ---------- Unsaved edits ----------
   /** True while the open template has edits that are not saved yet. */
-  const dirty = () => Boolean(session && model && base && describeEdits(base, model));
+  const dirty = () => Boolean(session && model && base && supportEdits(base, model));
 
   function confirmDiscard() {
     return confirmDialog({
@@ -251,8 +382,10 @@ export function createSupportView(options) {
 
   function render() {
     if (!model) return;
+    cheque.setGeometry(model.cheque);
     cheque.render({ sample: true, fields: model.fields, nudge: model.nudge, values: {}, toggles: {} });
-    const text = describeEdits(base, model);
+    fitPreview();
+    const text = supportEdits(base, model);
     changes.textContent = text ? t('admin.support.changed', { changes: text }) : t('admin.support.noChanges');
     changes.classList.toggle('changes--on', Boolean(text));
     paintSave();
@@ -304,8 +437,12 @@ export function createSupportView(options) {
 
   function buildRows() {
     const rows = ROWS.map((key) => {
-      const x = numberInput('sup-' + key + '-x', 'admin.support.aria.x', key, '0.5');
-      const y = numberInput('sup-' + key + '-y', 'admin.support.aria.y', key, '0.5');
+      // Positions and widths in cm with two decimals (0.01 cm = 0.1 mm).
+      const x = numberInput('sup-' + key + '-x', 'admin.support.aria.x', key, '0.01');
+      const y = numberInput('sup-' + key + '-y', 'admin.support.aria.y', key, '0.01');
+      const w = numberInput('sup-' + key + '-w', 'admin.support.aria.w', key, '0.01');
+      w.min = cmShort(LIMITS.fieldWMin);
+      w.max = cmShort(LIMITS.fieldWMax);
       const pt = key === 'words2'
         ? h('span', { class: 'muted small' }, h('span', { class: 'only-wide', i18n: 'app.pos.sameAsLine1' }),
           h('span', { class: 'only-narrow', i18n: 'admin.support.sameShort' }))
@@ -315,79 +452,151 @@ export function createSupportView(options) {
         pt.max = String(LIMITS.ptMax);
         bindAttr(pt, 'placeholder', 'detail.auto');
       }
-      inputs[key] = { x, y, pt: key === 'words2' ? null : pt };
-      for (const input of [x, y, inputs[key].pt]) {
-        if (input) input.addEventListener('input', () => onFieldInput(key));
-      }
+      inputs[key] = { x, y, w, pt: key === 'words2' ? null : pt };
+      // Only the box typed in is read, so a value that was never touched
+      // is saved exactly as stored (never re-rounded to the 0.01 cm shown).
+      for (const axis of AXES) inputs[key][axis].addEventListener('input', () => onFieldInput(key, axis));
+      if (inputs[key].pt) inputs[key].pt.addEventListener('input', () => onFieldInput(key, 'pt'));
       return h('tr', null,
         h('th', { scope: 'row' }, h('span', { class: 'only-wide', i18n: POS_LABELS[key] }), h('span', { class: 'only-narrow', i18n: SHORT_LABELS[key] })),
-        h('td', null, withSpinButtons(x)), h('td', null, withSpinButtons(y)), h('td', null, key === 'words2' ? pt : withSpinButtons(pt)));
+        h('td', null, withSpinButtons(x)), h('td', null, withSpinButtons(y)), h('td', null, withSpinButtons(w)),
+        h('td', null, key === 'words2' ? pt : withSpinButtons(pt)));
     });
     replaceChildren(posBody, rows);
   }
   buildRows();
 
+  const rowInputs = (key) => [inputs[key].x, inputs[key].y, inputs[key].w, inputs[key].pt].filter(Boolean);
+  // Range messages of the boxes that hold a value that cannot be used.
+  const problems = new Map();
+  function showProblems() {
+    posNote.textContent = [...new Set(problems.values())].join(' ');
+  }
+
   function fillInputs() {
     for (const key of ROWS) {
       const f = model.fields[key];
-      inputs[key].x.value = String(r2(f.x + OFF.x));
-      inputs[key].y.value = String(r2(f.y + OFF.y));
+      inputs[key].x.value = shownCm('x', f.x);
+      inputs[key].y.value = shownCm('y', f.y);
+      inputs[key].w.value = shownCm('w', fieldWidth(key, f.w));
       if (inputs[key].pt) inputs[key].pt.value = f.pt === null ? '' : String(f.pt);
-      for (const input of [inputs[key].x, inputs[key].y, inputs[key].pt]) if (input) input.removeAttribute('aria-invalid');
+      for (const input of rowInputs(key)) input.removeAttribute('aria-invalid');
     }
-    nudgeX.value = String(model.nudge.x);
-    nudgeY.value = String(model.nudge.y);
+    nudgeX.value = cmText(model.nudge.x);
+    nudgeY.value = cmText(model.nudge.y);
+    for (const input of [nudgeX, nudgeY]) input.removeAttribute('aria-invalid');
+    problems.clear();
     posNote.textContent = '';
+    fillCheque();
   }
 
   function setReadOnly(on) {
     for (const key of ROWS) {
-      for (const input of [inputs[key].x, inputs[key].y, inputs[key].pt]) if (input) input.readOnly = on;
+      for (const input of rowInputs(key)) input.readOnly = on;
     }
     nudgeX.readOnly = on;
     nudgeY.readOnly = on;
+    chequeW.readOnly = on;
+    chequeH.readOnly = on;
+    bankSelect.disabled = on;
+    paintPlace();
   }
 
-  function onFieldInput(key) {
-    const row = inputs[key];
-    const problems = [];
-    for (const axis of ['x', 'y']) {
-      const value = parseFloat(row[axis].value);
-      const stored = r2(value - OFF[axis]);
-      const ok = Number.isFinite(value) && stored >= RANGE[axis][0] && stored <= RANGE[axis][1];
-      setInvalid(row[axis], !ok);
-      if (ok) model.fields[key][axis] = stored;
-      else problems.push(rangeText(axis));
-    }
-    if (row.pt) {
-      const text = row.pt.value.trim();
+  function onFieldInput(key, what) {
+    const input = inputs[key][what];
+    const id = key + '.' + what;
+    let ok;
+    if (what === 'pt') {
+      const text = input.value.trim();
       const value = parseFloat(text);
-      const ok = text === '' || (Number.isFinite(value) && value >= LIMITS.ptMin && value <= LIMITS.ptMax);
-      setInvalid(row.pt, !ok);
+      ok = text === '' || (Number.isFinite(value) && value >= LIMITS.ptMin && value <= LIMITS.ptMax);
       if (ok) model.fields[key].pt = text === '' ? null : Math.round(value * 100) / 100;
-      else problems.push(t('admin.support.ptRange', { min: LIMITS.ptMin, max: LIMITS.ptMax }));
+      else problems.set(id, t('admin.support.ptRange', { min: LIMITS.ptMin, max: LIMITS.ptMax }));
+    } else {
+      const stored = storedFromCm(what, input.value);
+      ok = stored !== null;
+      if (ok) model.fields[key][what] = stored;
+      else problems.set(id, rangeText(what));
     }
-    posNote.textContent = problems.join(' ');
+    if (ok) problems.delete(id);
+    setInvalid(input, !ok);
+    showProblems();
     render();
   }
 
-  function onNudgeInput() {
-    const problems = [];
-    for (const [axis, input] of [['x', nudgeX], ['y', nudgeY]]) {
-      const value = parseFloat(input.value);
-      const ok = Number.isFinite(value) && Math.abs(value) <= LIMITS.nudgeMax;
-      setInvalid(input, !ok);
-      if (ok) model.nudge[axis] = r2(value);
-      else problems.push(t('app.pos.rangeNudge', { max: LIMITS.nudgeMax }));
+  function onNudgeInput(axis, input) {
+    const mm = parseCm(input.value);
+    const ok = mm !== null && Math.abs(mm) <= LIMITS.nudgeMax;
+    setInvalid(input, !ok);
+    if (ok) {
+      model.nudge[axis] = mm;
+      problems.delete('nudge.' + axis);
+    } else {
+      problems.set('nudge.' + axis, nudgeRangeText());
     }
-    posNote.textContent = problems.join(' ');
+    showProblems();
     render();
   }
-  nudgeX.addEventListener('input', onNudgeInput);
-  nudgeY.addEventListener('input', onNudgeInput);
+  nudgeX.addEventListener('input', () => onNudgeInput('x', nudgeX));
+  nudgeY.addEventListener('input', () => onNudgeInput('y', nudgeY));
+
+  // ---------- Cheque ----------
+  function paintPlace() {
+    if (!model) return;
+    replaceChildren(placeWrap, placePicker({
+      cheque: model.cheque, place: model.cheque.place, size: 'sm', labelKey: 'admin.support.place',
+      unavailable: !canEdit(),
+      onPick: (place) => {
+        if (!canEdit() || place === model.cheque.place) return;
+        model.cheque = { ...model.cheque, place };
+        render();
+      }
+    }));
+  }
+
+  function paintReady() {
+    readyLine.textContent = current ? readyText(current.ready === true) : '';
+  }
+
+  function fillCheque() {
+    bankSelect.value = model.cheque.bank;
+    chequeW.value = formatCm(model.cheque.w, 1);
+    chequeH.value = formatCm(model.cheque.h, 1);
+    for (const input of [chequeW, chequeH]) input.removeAttribute('aria-invalid');
+    chequeNote.textContent = '';
+    paintReady();
+    paintPlace();
+  }
+
+  bankSelect.addEventListener('change', () => {
+    if (!model || !canEdit()) return;
+    model.cheque = withBank(model.cheque, bankSelect.value === 'enbd' ? 'enbd' : 'other');
+    if (model.cheque.bank === 'enbd') {
+      // Emirates NBD fills its size; the text positions are kept.
+      chequeW.value = formatCm(model.cheque.w, 1);
+      chequeH.value = formatCm(model.cheque.h, 1);
+      for (const input of [chequeW, chequeH]) input.removeAttribute('aria-invalid');
+      chequeNote.textContent = '';
+      paintPlace();
+    }
+    render();
+  });
+
+  for (const [axis, input] of [['w', chequeW], ['h', chequeH]]) {
+    input.addEventListener('input', () => {
+      if (!model) return;
+      const mm = chequeSizeFromCm(axis, input.value);
+      setInvalid(input, mm === null);
+      if (mm !== null) model.cheque = { ...model.cheque, [axis]: mm };
+      const bad = chequeW.hasAttribute('aria-invalid') || chequeH.hasAttribute('aria-invalid');
+      chequeNote.textContent = bad ? chequeRangeText() : '';
+      if (mm !== null) paintPlace();
+      render();
+    });
+  }
 
   function hasInvalid() {
-    return Boolean(root.querySelector('.support-pos [aria-invalid], .support-nudge [aria-invalid]'));
+    return Boolean(root.querySelector('.support-pos [aria-invalid], .support-nudge [aria-invalid], .support-cheque [aria-invalid]'));
   }
 
   // ---------- Save panel ----------
@@ -404,7 +613,7 @@ export function createSupportView(options) {
     const tooLong = charCount(note.value) > LIMITS.supportNoteMax;
     noteCount.classList.toggle('is-over', tooLong);
     setInvalid(note, tooLong);
-    const changed = Boolean(describeEdits(base, model));
+    const changed = Boolean(supportEdits(base, model));
     saveBtn.disabled = busy || !changed || tooLong || hasInvalid() || (over && !confirmBox.checked);
   }
   for (const el of [radioNew, radioOver, confirmBox]) el.addEventListener('change', paintSave);
@@ -419,7 +628,9 @@ export function createSupportView(options) {
     const body = {
       mode: mode(),
       baseRev: current.rev,
-      ...snapshot(model)
+      ...snapshot(model),
+      // Bank, size and placement; a change asks the user to test again.
+      cheque: { ...model.cheque }
     };
     if (body.mode === 'overwrite') body.confirmOverwrite = true;
     const text = note.value.trim();
@@ -560,8 +771,8 @@ export function createSupportView(options) {
       const answer = await call('GET', supportPath('/templates/' + encodeURIComponent(id)));
       if (seq !== loadSeq) return;
       current = answer.template;
-      base = snapshot(current);
-      model = snapshot(current);
+      base = supportModel(current);
+      model = supportModel(current);
       paintTitles();
       fillInputs();
       applyPermissions();
@@ -594,6 +805,8 @@ export function createSupportView(options) {
       paintBanner(session.user.email);
       if (current) {
         applyPermissions();
+        paintReady();
+        if (chequeNote.textContent) chequeNote.textContent = chequeRangeText();
         render();
       }
     }

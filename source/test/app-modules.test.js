@@ -12,9 +12,15 @@ import { activeKey, draftKey, forgetChequeDetails, LAST_INPUT_KEY, TOGGLES_KEY, 
 import { endpointsFor, isWorkspace, paths } from '../public/js/app/endpoints.js';
 import { isOwnPhoto } from '../public/js/app/photo-db.js';
 import { fitDimensions, QUALITIES } from '../public/js/app/photos.js';
-import { describeEdits, nudgeRangeText, r2, rangeText, samePositions, snapshot } from '../public/js/app/positions.js';
+import {
+  cmShort, cmText, describeEdits, nudgeRangeText, r2, rangeText, samePositions, shownCm, snapshot, storedFromCm
+} from '../public/js/app/positions.js';
 import { CUSTOM_WORDS_KEY } from '../public/js/app/words.js';
-import { cleanName, freeName, originText, savedAgo } from '../public/js/app/templates.js';
+import {
+  DRAFT_LAYOUT, cleanName, freeName, originText, savedAgo, standardLayout, upgradeDraft, validDraft
+} from '../public/js/app/templates.js';
+import { LAYOUT_VERSION } from '../public/js/lib/api.js';
+import { LEGACY_SHIFT, STANDARD_CHEQUE, enbdFields } from '../public/js/shared/cheque-geometry.js';
 import { leftText, sessionFrom, sessionStatus } from '../public/js/app/workspace.js';
 import { LIMITS } from '../public/js/shared/limits.js';
 import { validFields, validNudge, validTemplateName } from '../server/validate.js';
@@ -60,7 +66,126 @@ describe('positions helpers', () => {
     b.fields.figures.pt = 11;
     b.nudge.x = 1;
     assert.equal(samePositions(a, b), false);
-    assert.equal(describeEdits(a, b), 'Date Y 26.25 → 25.75; Amount size auto → 11; Shift X 0 → 1');
+    assert.equal(describeEdits(a, b), 'Date Y 2.63 cm → 2.58 cm; Amount size auto → 11; Shift X 0.00 cm → 0.10 cm');
+  });
+});
+
+describe('positions helpers: centimetres', () => {
+  it('shows stored mm as cm with two decimals, measured from the cheque edges', () => {
+    assert.equal(cmText(123.95), '12.40');
+    assert.equal(cmText(-0.04), '0.00');
+    assert.equal(cmText(-3.05), '-0.31');
+    assert.equal(shownCm('x', 120), '12.35');
+    assert.equal(shownCm('y', 26.1), '2.63');
+    assert.equal(shownCm('w', 52), '5.20');
+    assert.equal(cmShort(25), '2.5');
+    assert.equal(cmShort(210), '21');
+    assert.equal(cmShort(0.5), '0.05');
+  });
+
+  it('reads typed cm back to stored mm, refusing junk and values out of range', () => {
+    assert.ok(Math.abs(storedFromCm('x', '12.35') - 120.05) < 1e-9);
+    assert.ok(Math.abs(storedFromCm('y', '٢٫٦٣') - 26.15) < 1e-9);
+    assert.equal(storedFromCm('w', '5.2'), 52);
+    assert.equal(storedFromCm('w', '0.4'), null);
+    assert.equal(storedFromCm('w', '21.01'), null);
+    assert.equal(storedFromCm('x', 'abc'), null);
+    assert.equal(storedFromCm('x', ''), null);
+    assert.equal(storedFromCm('y', String((LIMITS.fieldYMax + 0.15 + 0.1) / 10)), null);
+  });
+
+  it('never re-rounds an untouched stored value: only a typed value changes the model', () => {
+    // 123.95 mm is shown as 12.40 cm; the model keeps 123.95 until the user types.
+    const m = standard();
+    m.fields.date.x = 123.95 - 3.45;
+    m.fields.payee.w = 143.96;
+    m.nudge.y = 0.37;
+    const shown = { x: shownCm('x', m.fields.date.x), w: shownCm('w', m.fields.payee.w), ny: cmText(m.nudge.y) };
+    assert.deepEqual(shown, { x: '12.40', w: '14.40', ny: '0.04' });
+    const s = snapshot(m);
+    assert.equal(s.fields.date.x, 120.5);
+    assert.equal(s.fields.payee.w, 143.96);
+    assert.equal(s.nudge.y, 0.37);
+    // Typing the shown value back would change it: that is why only input events write.
+    assert.notEqual(r2(storedFromCm('w', shown.w)), s.fields.payee.w);
+  });
+
+  it('describes width and shift edits in cm, with 0.001 cm when 0.01 cm looks the same', () => {
+    const a = standard();
+    const b = structuredClone(a);
+    b.fields.words2.w = 100;
+    assert.equal(describeEdits(a, b), 'Words 2 Width 11.30 cm → 10.00 cm');
+    const c = structuredClone(a);
+    c.fields.date.y = 26.14;
+    assert.equal(describeEdits(a, c), 'Date Y 2.625 cm → 2.629 cm');
+    const d = structuredClone(a);
+    d.nudge.y = -3.05;
+    assert.equal(describeEdits(a, d), 'Shift Y 0.00 cm → -0.31 cm');
+  });
+});
+
+describe('positions helpers: widths', () => {
+  it('keeps widths in the snapshot (V1 width when missing) and compares them', () => {
+    const a = standard();
+    const s = snapshot(a);
+    assert.equal(s.fields.date.w, 52);
+    assert.equal(s.fields.words2.w, 113);
+    const b = structuredClone(a);
+    b.fields.payee.w = 120.004;
+    assert.equal(snapshot(b).fields.payee.w, 120);
+    assert.equal(samePositions(a, b), false);
+    b.fields.payee.w = 144;
+    assert.equal(samePositions(a, b), true);
+    assert.deepEqual(validFields(snapshot(b).fields), snapshot(b).fields);
+  });
+});
+
+describe('template drafts and the standard layout', () => {
+  const template = { fields: enbdFields(), nudge: { x: 3.55, y: 0.1 } };
+
+  it('adds the legacy shift once to a draft made before cheque setup and fills its widths', () => {
+    const old = { fields: standard().fields, nudge: { x: 0.5, y: -0.25 }, baseRev: 4, at: '2026-12-01T10:00:00.000Z' };
+    old.fields.date.x = 121;
+    assert.equal(validDraft(old), true);
+    const up = upgradeDraft(old, { ...template, fields: { ...template.fields, payee: { ...template.fields.payee, w: 130 } } });
+    assert.equal(up.lv, DRAFT_LAYOUT);
+    assert.deepEqual(up.nudge, { x: 0.5 + LEGACY_SHIFT.x, y: 0.1 });
+    assert.equal(up.fields.date.x, 121);
+    assert.equal(up.fields.date.w, 52);
+    assert.equal(up.fields.payee.w, 130);
+    assert.equal(up.baseRev, 4);
+    // An upgraded (or current) draft is left alone: the shift is never added twice.
+    assert.equal(upgradeDraft(up, template), up);
+    const current = { lv: 2, fields: enbdFields(), nudge: { x: 1, y: 1 }, baseRev: 2 };
+    assert.equal(upgradeDraft(current, template), current);
+    // A draft equal to the normalised template after the upgrade is not restored.
+    const same = upgradeDraft({ fields: standard().fields, nudge: { x: 0.5, y: -0.25 }, baseRev: 4 }, template);
+    assert.equal(samePositions(same, { fields: template.fields, nudge: { x: 3.55, y: 0.1 } }), true);
+  });
+
+  it('accepts only finite widths in drafts', () => {
+    const d = { lv: 2, fields: enbdFields(), nudge: { x: 0, y: 0 }, baseRev: 1 };
+    assert.equal(validDraft(d), true);
+    d.fields.date.w = 'wide';
+    assert.equal(validDraft(d), false);
+    d.fields.date.w = Number.NaN;
+    assert.equal(validDraft(d), false);
+    assert.equal(validDraft({ ...d, baseRev: 1.5 }), false);
+  });
+
+  it('uses the Emirates NBD cheque at the Middle with no shift as the standard layout', () => {
+    const layout = standardLayout();
+    assert.deepEqual(layout.cheque, { ...STANDARD_CHEQUE });
+    assert.deepEqual(layout.fields, enbdFields());
+    assert.deepEqual(layout.nudge, { x: 0, y: 0 });
+    assert.equal(layout.ready, false);
+    assert.notEqual(standardLayout().fields, layout.fields);
+  });
+
+  it('sends the layout version with every request', () => {
+    assert.equal(LAYOUT_VERSION, '2');
+    const code = readFileSync(path.join(APP_JS, '..', 'lib', 'api.js'), 'utf8');
+    assert.match(code, /'X-Layout': LAYOUT_VERSION/);
   });
 });
 
@@ -207,9 +332,14 @@ describe('device data on shared computers', () => {
 
 describe('position range messages', () => {
   it('uses the numbers shown on screen', () => {
-    assert.match(rangeText('x'), /^Across \(X\) must be between -?\d+(\.\d+)? and \d+(\.\d+)? mm\.$/);
+    assert.match(rangeText('x'), /^Across \(X\) must be between -?\d+(\.\d+)? and \d+(\.\d+)? cm\.$/);
     assert.match(rangeText('y'), /^Down \(Y\) must be between /);
-    assert.equal(nudgeRangeText(), 'The shift must be between -20 and 20 mm.');
+    // Shown in cm: the stored range plus the scan offset, divided by 10.
+    // Rounded inward to 0.01 cm, so both ends are accepted.
+    assert.equal(rangeText('x'), 'Across (X) must be between ' + cmShort(Math.ceil((LIMITS.fieldXMin + 3.45) * 10) / 10) +
+      ' and ' + cmShort(Math.floor((LIMITS.fieldXMax + 3.45) * 10) / 10) + ' cm.');
+    assert.equal(rangeText('w'), 'The width must be between 0.5 and 21 cm.');
+    assert.equal(nudgeRangeText(), 'The shift must be between -2.5 and 2.5 cm.');
   });
 });
 

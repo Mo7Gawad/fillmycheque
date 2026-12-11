@@ -25,7 +25,8 @@ const FIELD_KEYS = {
   password: 'admin.field.password',
   note: 'admin.field.note',
   fields: 'admin.field.fields',
-  nudge: 'admin.field.nudge'
+  nudge: 'admin.field.nudge',
+  cheque: 'admin.field.cheque'
 };
 
 // Error codes whose wording is one fixed text.

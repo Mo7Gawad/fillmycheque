@@ -38,10 +38,23 @@ export const LIMITS = Object.freeze({
   fieldXMin: -20,
   fieldXMax: 215,
   fieldYMin: -20,
-  fieldYMax: 115,
+  // A 120 mm cheque has lines near 119 mm, stored minus the scan offset.
+  fieldYMax: 125,
   ptMin: 6,
   ptMax: 16,
-  nudgeMax: 20,
+  // A legacy shift of 20 mm becomes 23.05 mm once the old page offset is
+  // moved into it (SPEC 6.3.5), so every stored value must still pass.
+  nudgeMax: 25,
+  // Room each text may use (mm), per template.
+  fieldWMin: 5,
+  fieldWMax: 210,
+  // Cheque size (mm) and placement on A4.
+  chequeWMin: 100,
+  chequeWMax: 210,
+  chequeHMin: 50,
+  chequeHMax: 120,
+  // Most printers cannot print this close to the paper's edge (mm).
+  edgeWarnMm: 5,
 
   // Email codes
   codeLength: 6,

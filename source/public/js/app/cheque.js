@@ -3,6 +3,7 @@
  * Copyright (c) 2026 Mohamed Abdelgawwad. All rights reserved.
  */
 
+import { A4, DEFAULT_WIDTHS, ENBD_POSITIONS, LEGACY_PAGE, STANDARD_CHEQUE, chequeOnPage, fieldWidth } from '../shared/cheque-geometry.js';
 import { amountWordsFor, parseAmount, wordsLang } from './words.js';
 
 /*
@@ -10,13 +11,11 @@ import { amountWordsFor, parseAmount, wordsLang } from './words.js';
  * scan (1111 x 559 px at 150 dpi = 188.1 x 94.7 mm). y is the text
  * baseline, w the room available. pt null = auto (11 pt, shrinks to fit).
  */
-export const DEFAULT_FIELDS = Object.freeze({
-  date: Object.freeze({ x: 120.0, y: 26.1, w: 52, pt: null }),
-  payee: Object.freeze({ x: 18.5, y: 35.6, w: 144, pt: null }),
-  words1: Object.freeze({ x: 14.5, y: 45.6, w: 96, pt: null }),
-  words2: Object.freeze({ x: 3.5, y: 55.6, w: 113, pt: null }),
-  figures: Object.freeze({ x: 136.5, y: 54.4, w: 37, pt: null })
-});
+export const DEFAULT_FIELDS = Object.freeze(Object.fromEntries(
+  ['date', 'payee', 'words1', 'words2', 'figures'].map((k) => [k, Object.freeze({
+    x: ENBD_POSITIONS[k].x, y: ENBD_POSITIONS[k].y, w: DEFAULT_WIDTHS[k], pt: null
+  })])
+));
 
 /** Field keys in display order. */
 export const FIELD_KEYS = Object.freeze(['date', 'payee', 'words1', 'words2', 'figures']);
@@ -27,9 +26,14 @@ export const SCAN_DY = 0.15;
 export const SCAN_W = 188.1;
 export const SCAN_H = 94.7;
 
-/** Where the cheque's top-left corner lands on the A4 page (mm). */
-export const CHEQUE_ON_PAGE_X = 10.55;
-export const CHEQUE_ON_PAGE_Y = 0.35;
+/**
+ * Where the cheque's top-left corner landed on the A4 page before
+ * placements existed (mm). Now the page offset comes from the template's
+ * cheque (chequeOnPage); legacy templates carry the difference in their
+ * shift, so they print on the same spot.
+ */
+export const CHEQUE_ON_PAGE_X = LEGACY_PAGE.x;
+export const CHEQUE_ON_PAGE_Y = LEGACY_PAGE.y;
 
 /** Auto text size in points, and one point in mm. */
 export const PT = 11;
@@ -50,8 +54,30 @@ export const GHOST_WORDS = Object.freeze({
 /** Fields printed right to left, anchored at their right edge (x + w), when the words are in Arabic. */
 export const RTL_FIELDS = Object.freeze(['words1', 'words2']);
 
-/** Calibration crosses of the test print: [x, y, label] in mm from the cheque's edges. */
+/**
+ * Calibration crosses of the test print on the standard cheque: [x, y, label]
+ * in mm from the cheque's edges. On any cheque A is 20 mm from the top-left
+ * corner and B 20 mm from the bottom-right corner (see crossesFor).
+ */
 export const CROSSES = Object.freeze([[20, 20, 'A'], [175, 75, 'B']]);
+
+/** Distance of the calibration crosses from the cheque's corners (mm). */
+export const CROSS_INSET = 20;
+
+/**
+ * Calibration crosses for a cheque size: A near the top-left corner, B near
+ * the bottom-right corner (195 x 95 gives CROSSES).
+ * @param {{ w: number, h: number }} [cheque]
+ * @returns {Array<{ x: number, y: number, label: string }>}
+ */
+export function crossesFor(cheque) {
+  const w = cheque && Number.isFinite(cheque.w) ? cheque.w : STANDARD_CHEQUE.w;
+  const h = cheque && Number.isFinite(cheque.h) ? cheque.h : STANDARD_CHEQUE.h;
+  return [
+    { x: CROSS_INSET, y: CROSS_INSET, label: 'A' },
+    { x: w - CROSS_INSET, y: h - CROSS_INSET, label: 'B' }
+  ];
+}
 
 /**
  * A fixed text size between 6 and 16 pt, or null for auto.
@@ -110,12 +136,13 @@ export function fitPt(t, w, start, measure = widthMM) {
  * @param {string} text
  * @param {number} pt
  * @param {(t: string, pt: number) => number} [measure]
+ * @param {number} [width] room on line 1 in mm (the template's words1 width)
  * @returns {[string, string]}
  */
-export function splitTwoLines(text, pt, measure = widthMM) {
+export function splitTwoLines(text, pt, measure = widthMM, width = DEFAULT_WIDTHS.words1) {
   const ws = text.split(' ');
   let l1 = '';
-  while (ws.length && measure((l1 ? l1 + ' ' : '') + ws[0], pt) <= DEFAULT_FIELDS.words1.w) l1 = (l1 ? l1 + ' ' : '') + ws.shift();
+  while (ws.length && measure((l1 ? l1 + ' ' : '') + ws[0], pt) <= width) l1 = (l1 ? l1 + ' ' : '') + ws.shift();
   return [l1, ws.join(' ')];
 }
 
@@ -150,7 +177,11 @@ export function ddmmyyyy(v) {
  * the words items also carry `dir: 'rtl'`, `rightMm` (the field's x + w,
  * where the text ends) and `widthMm` (w), and line 1 holds the first words.
  * Any other language gives exactly the English layout.
- * @param {{ sample?: boolean, fields: Record<string, { x: number, y: number, pt: number|null }>,
+ *
+ * Each field's width is its stored `w` when valid, else the V1 width.
+ * `cheque` ({ w, h }, default 195 x 95) only places the test print's crosses.
+ * @param {{ sample?: boolean, fields: Record<string, { x: number, y: number, w?: number, pt: number|null }>,
+ *   cheque?: { w: number, h: number },
  *   nudge: { x: number, y: number }, values: { date: string, payee: string, amount: string },
  *   toggles: { date: boolean, payee: boolean, amount: boolean }, editing?: boolean, lang?: string,
  *   wordsFor?: (a: { dh: number, fils: number }) => string, measure?: (t: string, pt: number) => number }} opts
@@ -169,7 +200,7 @@ export function computeLayout(opts) {
   const F = {};
   for (const k of FIELD_KEYS) {
     const f = opts.fields && opts.fields[k] ? opts.fields[k] : DEFAULT_FIELDS[k];
-    F[k] = { x: +f.x, y: +f.y, w: DEFAULT_FIELDS[k].w, pt: validPt(f.pt) };
+    F[k] = { x: +f.x, y: +f.y, w: fieldWidth(k, f.w), pt: validPt(f.pt) };
   }
   const items = [];
   const usedPt = {};
@@ -196,7 +227,7 @@ export function computeLayout(opts) {
     items.push(item);
   }
 
-  const crosses = sample ? CROSSES.map(([x, y, label]) => ({ x, y, label })) : [];
+  const crosses = sample ? crossesFor(opts.cheque) : [];
   const payee = (values.payee || '').trim() || (sample ? (rtl ? SAMPLE_PAYEE_AR : SAMPLE.payee) : '');
   const a = parseAmount(values.amount) || (sample ? { ...SAMPLE.amount } : null);
   const date = ddmmyyyy(values.date) || (sample ? SAMPLE.date : '');
@@ -225,7 +256,7 @@ export function computeLayout(opts) {
       if (measure(words, pt) <= F.words1.w) {
         l1 = words;
         l2 = '';
-      } else [l1, l2] = splitTwoLines(words, pt, measure);
+      } else [l1, l2] = splitTwoLines(words, pt, measure, F.words1.w);
     } else {
       // Auto: prefer one line, shrinking down to 8 pt before wrapping onto the second line.
       pt = PT;
@@ -236,7 +267,7 @@ export function computeLayout(opts) {
       } else {
         pt = PT;
         for (;;) {
-          [l1, l2] = splitTwoLines(words, pt, measure);
+          [l1, l2] = splitTwoLines(words, pt, measure, F.words1.w);
           if (measure(l2, pt) <= F.words2.w || pt <= 7) break;
           pt -= 0.5;
         }
@@ -248,6 +279,96 @@ export function computeLayout(opts) {
     put('figures', figures(a));
   }
   return { items, crosses, usedPt };
+}
+
+/** Test page: the scale line is exactly this long (mm), centred on the A4 page. */
+export const SCALE_MM = 100;
+/** Test page: gap from the cheque's bottom edge to the scale line, and its lowest position (mm). */
+export const SCALE_GAP = 25;
+export const SCALE_MAX_Y = 270;
+
+/**
+ * Where everything on the test print sits, in mm from the A4 page's
+ * top-left corner: the cheque outline at its placement, the "top edge" label
+ * under the outline, the 10 cm scale line (11 ticks, 1 cm apart) with its
+ * label above it, and the printed steps under it. Pure, for tests.
+ * @param {{ w: number, h: number, place?: string }} [cheque]
+ * @returns {{ outline: { x: number, y: number, w: number, h: number }, feed: { x: number, y: number },
+ *   scale: { x1: number, x2: number, y: number, ticks: number[] }, label: { x: number, y: number },
+ *   steps: { x: number, y: number, w: number } }}
+ */
+export function testPageLayout(cheque) {
+  const c = cheque && Number.isFinite(cheque.w) && Number.isFinite(cheque.h) ? cheque : STANDARD_CHEQUE;
+  const pos = chequeOnPage(c);
+  const x1 = (A4.w - SCALE_MM) / 2;
+  const x2 = x1 + SCALE_MM;
+  const y = Math.min(pos.y + c.h + SCALE_GAP, SCALE_MAX_Y);
+  const ticks = [];
+  for (let i = 0; i <= SCALE_MM / 10; i++) ticks.push(x1 + i * 10);
+  return {
+    outline: { x: pos.x, y: pos.y, w: c.w, h: c.h },
+    // Centre of the label, 4 mm under the cheque's bottom edge.
+    feed: { x: pos.x + c.w / 2, y: pos.y + c.h + 4 },
+    scale: { x1, x2, y, ticks },
+    // Centre of the label, its top 9 mm above the line (clear of the 5 mm end ticks).
+    label: { x: A4.w / 2, y: y - 9 },
+    steps: { x: 30, y: y + 10, w: A4.w - 60 }
+  };
+}
+
+/** Sets left / top / width in mm through CSSOM (never a style attribute). */
+function at(el, x, y, w) {
+  el.style.left = x + 'mm';
+  el.style.top = y + 'mm';
+  if (w !== undefined) el.style.width = w + 'mm';
+  return el;
+}
+
+function div(className, text) {
+  const el = document.createElement('div');
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/**
+ * Builds the test print's page elements (shown on paper only, see print.css).
+ * Texts come from the caller in the page language; positions stay physical.
+ * @param {ReturnType<typeof testPageLayout>} L
+ * @param {{ lang?: string, dir?: string, feed?: string, measure?: string, zero?: string, end?: string,
+ *   steps?: string[], scaled?: string }} text
+ * @returns {HTMLElement}
+ */
+function testPageElement(L, text) {
+  const tx = text || {};
+  const page = div('testpage');
+  const label = (cls, value, cx, y, w) => {
+    const el = at(div(cls, value || ''), cx - w / 2, y, w);
+    if (tx.lang) el.lang = tx.lang;
+    if (tx.dir) el.dir = tx.dir;
+    return el;
+  };
+  page.appendChild(label('testpage__feed', tx.feed, L.feed.x, L.feed.y, Math.max(L.outline.w, 120)));
+  page.appendChild(label('testpage__label', tx.measure, L.label.x, L.label.y, 160));
+  page.appendChild(at(div('testpage__line'), L.scale.x1, L.scale.y, L.scale.x2 - L.scale.x1));
+  L.scale.ticks.forEach((x, i) => {
+    const end = i === 0 || i === L.scale.ticks.length - 1;
+    const tick = at(div('testpage__tick' + (end ? ' testpage__tick--end' : '')), x, L.scale.y - (end ? 5 : 3));
+    page.appendChild(tick);
+  });
+  page.appendChild(label('testpage__end', tx.zero || '0', L.scale.x1, L.scale.y + 1.5, 20));
+  page.appendChild(label('testpage__end', tx.end, L.scale.x2, L.scale.y + 1.5, 20));
+  const steps = at(div('testpage__steps'), L.steps.x, L.steps.y, L.steps.w);
+  if (tx.lang) steps.lang = tx.lang;
+  if (tx.dir) steps.dir = tx.dir;
+  for (const line of [...(tx.steps || []), tx.scaled]) {
+    if (!line) continue;
+    const p = document.createElement('p');
+    p.textContent = line;
+    steps.appendChild(p);
+  }
+  page.appendChild(steps);
+  return page;
 }
 
 function crossElement(c) {
@@ -286,24 +407,60 @@ function addCornerMarks(sheetEl) {
 
 /**
  * Binds the engine to the preview: #sheet (the A4 page when printing) and
- * #cheque (the cheque on it). Sets the page offsets as CSS variables.
+ * #cheque (the cheque on it). Sets the cheque's page offset and size as CSS
+ * variables (--cx, --cy, --cw, --ch), for the standard cheque until
+ * setGeometry is called.
  * @param {{ sheetEl: HTMLElement, chequeEl: HTMLElement, root?: HTMLElement }} els
- * @returns {{ render: (opts: object) => Record<string, number>, setPhoto: (url: string|null) => void }}
+ * @returns {{ render: (opts: object) => Record<string, number>, setPhoto: (url: string|null) => void,
+ *   setGeometry: (cheque: { bank?: string, w: number, h: number, place: string }) => void }}
  */
 export function createCheque({ sheetEl, chequeEl, root }) {
   const docEl = root || document.documentElement;
-  docEl.style.setProperty('--cx', CHEQUE_ON_PAGE_X + 'mm');
-  docEl.style.setProperty('--cy', CHEQUE_ON_PAGE_Y + 'mm');
   addCornerMarks(sheetEl);
+  let current = STANDARD_CHEQUE;
+  let testPage = null;
+
+  /**
+   * Puts the cheque on the page where its placement says (--cx, --cy), at its
+   * size (--cw, --ch). A cheque of another bank is a plain card on screen
+   * (no Emirates NBD image); a photo still covers it.
+   * @param {{ bank?: string, w: number, h: number, place: string }} cheque
+   */
+  function setGeometry(cheque) {
+    const c = cheque && Number.isFinite(cheque.w) && Number.isFinite(cheque.h) ? cheque : STANDARD_CHEQUE;
+    const pos = chequeOnPage(c);
+    docEl.style.setProperty('--cx', pos.x + 'mm');
+    docEl.style.setProperty('--cy', pos.y + 'mm');
+    docEl.style.setProperty('--cw', c.w + 'mm');
+    docEl.style.setProperty('--ch', c.h + 'mm');
+    if (c.bank === 'other') chequeEl.classList.add('is-plain');
+    else chequeEl.classList.remove('is-plain');
+    current = c;
+  }
+  setGeometry(STANDARD_CHEQUE);
+
+  function removeTestPage() {
+    if (testPage && testPage.parentNode) testPage.parentNode.removeChild(testPage);
+    testPage = null;
+  }
 
   return {
+    setGeometry,
     /**
-     * Redraws the cheque. Returns the size used for each text.
+     * Redraws the cheque. Returns the size used for each text. With `sample`
+     * (the test print) it also adds the test page (outline label, 10 cm scale
+     * line and steps, worded by `testText`); a normal render removes it.
      * @param {{ sample?: boolean, fields: object, nudge: object, values: object, toggles: object, editing?: boolean,
-     *   hlField?: string|null, lang?: string, wordsFor?: Function }} opts
+     *   hlField?: string|null, lang?: string, wordsFor?: Function, cheque?: { w: number, h: number },
+     *   testText?: object }} opts
      */
     render(opts) {
-      const layout = computeLayout(opts);
+      const layout = computeLayout({ ...opts, cheque: opts.cheque || current });
+      removeTestPage();
+      if (opts.sample) {
+        testPage = testPageElement(testPageLayout(opts.cheque || current), opts.testText);
+        sheetEl.appendChild(testPage);
+      }
       while (chequeEl.firstChild) chequeEl.removeChild(chequeEl.firstChild);
       for (const c of layout.crosses) chequeEl.appendChild(crossElement(c));
       for (const item of layout.items) {

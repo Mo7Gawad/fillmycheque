@@ -4,13 +4,13 @@
  */
 
 import { LIMITS } from '../../public/js/shared/limits.js';
-import { invalidInput } from '../http/guards.js';
+import { invalidInput, requireLayout } from '../http/guards.js';
 import { HttpError, reply } from '../http/respond.js';
 import * as activity from '../repo/activity.js';
 import * as audit from '../repo/audit.js';
 import * as photos from '../repo/photos.js';
 import * as templates from '../repo/templates.js';
-import { validFields, validNudge, validTemplateName } from '../validate.js';
+import { validCheque, validFields, validNudge, validReady, validTemplateName } from '../validate.js';
 
 function notFound() {
   return new HttpError(404, 'not_found');
@@ -22,6 +22,18 @@ function positions(body) {
   const nudge = validNudge(body.nudge);
   if (!nudge) invalidInput('nudge');
   return { fields, nudge };
+}
+
+// Optional cheque (absent gives undefined) and ready flag of a body.
+function chequeAndReady(body) {
+  let cheque;
+  if (body.cheque !== undefined) {
+    cheque = validCheque(body.cheque);
+    if (!cheque) invalidInput('cheque');
+  }
+  const ready = validReady(body.ready);
+  if (ready === null) invalidInput('ready');
+  return { cheque, ready };
 }
 
 function requiredName(value) {
@@ -41,29 +53,42 @@ function handlers(opts) {
     },
 
     async create(ctx) {
+      requireLayout(ctx);
       const name = requiredName(ctx.body.name);
       const { fields, nudge } = positions(ctx.body);
+      const { cheque, ready } = chequeAndReady(ctx.body);
       const template = await templates.createTemplate(ctx, ctx.auth.owner,
-        { name, fields, nudge, origin: null, updatedBy: 'user' }, opts);
+        { name, fields, nudge, cheque, ready: ready === true, origin: null, updatedBy: 'user' }, opts);
       return reply(201, { template: templates.publicTemplate(template) });
     },
 
     async get(ctx) {
+      requireLayout(ctx);
       const found = await templates.getTemplate(ctx, ctx.auth.owner, ctx.params.id);
       if (!found) throw notFound();
       return { template: templates.publicTemplate(found.template) };
     },
 
     async save(ctx) {
+      requireLayout(ctx);
       const { baseRev } = ctx.body;
       if (!Number.isInteger(baseRev) || baseRev < 1) invalidInput('baseRev');
       const name = ctx.body.name === undefined ? undefined : requiredName(ctx.body.name);
       const { fields, nudge } = positions(ctx.body);
+      const { cheque, ready } = chequeAndReady(ctx.body);
       const saved = await templates.saveTemplate(ctx, ctx.auth.owner, ctx.params.id, {
-        baseRev, name, fields, nudge, updatedBy: 'user'
+        baseRev, name, fields, nudge, cheque, ready: ready === true ? true : undefined, updatedBy: 'user'
       });
       if (!saved) throw notFound();
       return { template: templates.publicTemplate(saved) };
+    },
+
+    // "Yes, it's ready" after a test print: one write of the template file,
+    // none when it is already ready.
+    async ready(ctx) {
+      requireLayout(ctx);
+      if ((await templates.markReady(ctx, ctx.auth.owner, ctx.params.id)) === false) throw notFound();
+      return { ok: true };
     },
 
     async remove(ctx) {
@@ -91,6 +116,7 @@ function handlers(opts) {
 }
 
 async function revertTemplate(ctx) {
+  requireLayout(ctx);
   const userId = ctx.auth.user.id;
   const templateId = ctx.params.id;
   const { baseRev } = ctx.body;
@@ -129,7 +155,10 @@ async function ackTemplate(ctx) {
  * (`ctx.auth.owner`), so an id of someone else's template answers 404.
  * Writes are limited per account (429 rate_limited) and by the content
  * share of the monthly write budget (503 service_paused). Bodies never
- * accept cheque content: unknown fields are refused.
+ * accept cheque content (date, beneficiary, amount; `cheque` is only the
+ * cheque's bank, size and placement): unknown fields are refused. Routes
+ * that read or write positions need the current page layout (X-Layout: 2,
+ * else 409 reload_required); the list and photo routes do not.
  *
  * With `workspace: true` (the admin's own workspace) the directory's
  * template count is not touched, and there is no revert or ack: workspace
@@ -144,9 +173,10 @@ export function registerTemplateRoutes(router, { prefix, auth, workspace = false
   const WRITE = { auth, userRateGroup: 'writes', writeBudget: 'content' };
   const READ = { auth, userRateGroup: 'reads' };
   router.add('GET', prefix, h.list, READ);
-  router.add('POST', prefix, h.create, { ...WRITE, fields: ['name', 'fields', 'nudge'] });
+  router.add('POST', prefix, h.create, { ...WRITE, fields: ['name', 'fields', 'nudge', 'cheque', 'ready'] });
   router.add('GET', prefix + '/:id', h.get, READ);
-  router.add('PUT', prefix + '/:id', h.save, { ...WRITE, fields: ['baseRev', 'name', 'fields', 'nudge'] });
+  router.add('PUT', prefix + '/:id', h.save, { ...WRITE, fields: ['baseRev', 'name', 'fields', 'nudge', 'cheque', 'ready'] });
+  router.add('POST', prefix + '/:id/ready', h.ready, { ...WRITE, fields: [] });
   router.add('DELETE', prefix + '/:id', h.remove, WRITE);
   if (!workspace) {
     router.add('POST', prefix + '/:id/revert', revertTemplate, { ...WRITE, fields: ['baseRev'] });

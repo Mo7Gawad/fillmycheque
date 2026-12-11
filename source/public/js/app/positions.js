@@ -6,6 +6,7 @@
 import { h } from '../lib/dom.js';
 import { onLangChange, t } from '../lib/i18n.js';
 import { numberField, withSpinButtons } from '../lib/number-field.js';
+import { fieldWidth, formatCm, parseCm } from '../shared/cheque-geometry.js';
 import { LIMITS } from '../shared/limits.js';
 import { FIELD_KEYS, PT, SCAN_DX, SCAN_DY, validPt } from './cheque.js';
 
@@ -25,18 +26,69 @@ export const SHORT_LABELS = Object.freeze({
   words1: 'app.pos.short.words1',
   words2: 'app.pos.short.words2',
   figures: 'app.pos.short.figures',
-  nudge: 'app.pos.short.nudge'
+  nudge: 'app.pos.short.nudge',
+  cheque: 'app.pos.short.cheque'
 });
 
-/** The editor shows positions from the real cheque's edges (stored value + scan offset). */
-export const OFF = Object.freeze({ x: SCAN_DX, y: SCAN_DY });
+/**
+ * The editor shows positions from the real cheque's edges (stored value +
+ * scan offset). Widths have no offset.
+ */
+export const OFF = Object.freeze({ x: SCAN_DX, y: SCAN_DY, w: 0 });
 
+/** Phone steppers move 0.5 mm (shown as 0.05 cm); typing allows 0.01 cm. */
 const MM_STEP = 0.5;
 const PT_STEP = 0.25;
 const RANGE = {
   x: [LIMITS.fieldXMin, LIMITS.fieldXMax],
-  y: [LIMITS.fieldYMin, LIMITS.fieldYMax]
+  y: [LIMITS.fieldYMin, LIMITS.fieldYMax],
+  w: [LIMITS.fieldWMin, LIMITS.fieldWMax]
 };
+const AXES = Object.freeze(['x', 'y', 'w']);
+const RANGE_KEYS = Object.freeze({ x: 'app.pos.rangeX', y: 'app.pos.rangeY', w: 'app.pos.rangeW' });
+
+/**
+ * A stored length (mm) as shown on screen: centimetres with two decimals.
+ * @param {number} mm
+ * @returns {string}
+ */
+export function cmText(mm) {
+  return formatCm(mm, 2);
+}
+
+/**
+ * A stored length (mm) in a message: centimetres, trailing zeros dropped
+ * ("2.5", "21.34", "0.05").
+ * @param {number} mm
+ * @returns {string}
+ */
+export function cmShort(mm) {
+  return cmText(mm).replace(/\.?0+$/, '');
+}
+
+/**
+ * The shown value (cm) of a stored position or width (mm).
+ * @param {'x'|'y'|'w'} axis
+ * @param {number} stored
+ * @returns {string}
+ */
+export function shownCm(axis, stored) {
+  return cmText(stored + OFF[axis]);
+}
+
+/**
+ * The stored value (mm) of a value typed in cm on screen, or null when it is
+ * not a number or outside the allowed range.
+ * @param {'x'|'y'|'w'} axis
+ * @param {string} text
+ * @returns {number|null}
+ */
+export function storedFromCm(axis, text) {
+  const mm = parseCm(text);
+  if (mm === null) return null;
+  const stored = mm - OFF[axis];
+  return inRange(axis, stored) ? stored : null;
+}
 
 /**
  * Rounds to 0.01 (as the offline tool shows and saves positions).
@@ -46,15 +98,16 @@ const RANGE = {
 export const r2 = (v) => Math.round(v * 100) / 100;
 
 /**
- * Positions and shift as they are saved: rounded to 0.01 mm, sizes valid or null.
+ * Positions, widths and shift as they are saved: rounded to 0.01 mm (a
+ * missing or invalid width gives the V1 width), sizes valid or null.
  * @param {{ fields: object, nudge: object }} model
- * @returns {{ fields: Record<string, { x: number, y: number, pt: number|null }>, nudge: { x: number, y: number } }}
+ * @returns {{ fields: Record<string, { x: number, y: number, w: number, pt: number|null }>, nudge: { x: number, y: number } }}
  */
 export function snapshot(model) {
   const fields = {};
   for (const k of FIELD_KEYS) {
     const f = model.fields[k];
-    fields[k] = { x: r2(f.x), y: r2(f.y), pt: k === 'words2' ? null : validPt(f.pt) };
+    fields[k] = { x: r2(f.x), y: r2(f.y), w: fieldWidth(k, f.w), pt: k === 'words2' ? null : validPt(f.pt) };
   }
   return { fields, nudge: { x: r2(+model.nudge.x || 0), y: r2(+model.nudge.y || 0) } };
 }
@@ -69,12 +122,14 @@ export function samePositions(a, b) {
   const sa = snapshot(a);
   const sb = snapshot(b);
   return FIELD_KEYS.every((k) => sa.fields[k].x === sb.fields[k].x && sa.fields[k].y === sb.fields[k].y &&
-    sa.fields[k].pt === sb.fields[k].pt) && sa.nudge.x === sb.nudge.x && sa.nudge.y === sb.nudge.y;
+    sa.fields[k].w === sb.fields[k].w && sa.fields[k].pt === sb.fields[k].pt) &&
+    sa.nudge.x === sb.nudge.x && sa.nudge.y === sb.nudge.y;
 }
 
 /**
- * Describes edits in words with the numbers shown on screen, e.g.
- * "Date Y 26.25 → 25.75; Amount size auto → 11".
+ * Describes edits in words with the numbers shown on screen, in cm, e.g.
+ * "Date Y 2.63 cm → 2.58 cm; Amount size auto → 11". Two values that look
+ * the same at 0.01 cm are shown with 0.001 cm.
  * @param {{ fields: object, nudge: object }} from
  * @param {{ fields: object, nudge: object }} to
  * @returns {string} empty when nothing changed
@@ -85,11 +140,16 @@ export function describeEdits(from, to) {
   const parts = [];
   const size = (pt) => (pt === null ? t('detail.auto') : String(pt));
   const change = (what, from, to) => t('detail.change', { what, from: String(from), to: String(to) });
-  const axisOf = (k, axis) => t('detail.axis', { field: t(SHORT_LABELS[k]), axis: axis.toUpperCase() });
+  const axisName = (axis) => (axis === 'w' ? t('app.pos.colW') : axis.toUpperCase());
+  const axisOf = (k, axis) => t('detail.axis', { field: t(SHORT_LABELS[k]), axis: axisName(axis) });
+  const cm = (from, to) => {
+    const decimals = cmText(from) === cmText(to) ? 3 : 2;
+    return [from, to].map((v) => t('app.unit.cmValue', { n: formatCm(v, decimals) }));
+  };
   for (const k of FIELD_KEYS) {
-    for (const axis of ['x', 'y']) {
+    for (const axis of AXES) {
       if (a.fields[k][axis] !== b.fields[k][axis]) {
-        parts.push(change(axisOf(k, axis), r2(a.fields[k][axis] + OFF[axis]), r2(b.fields[k][axis] + OFF[axis])));
+        parts.push(change(axisOf(k, axis), ...cm(a.fields[k][axis] + OFF[axis], b.fields[k][axis] + OFF[axis])));
       }
     }
     if (a.fields[k].pt !== b.fields[k].pt) {
@@ -97,7 +157,7 @@ export function describeEdits(from, to) {
     }
   }
   for (const axis of ['x', 'y']) {
-    if (a.nudge[axis] !== b.nudge[axis]) parts.push(change(axisOf('nudge', axis), a.nudge[axis], b.nudge[axis]));
+    if (a.nudge[axis] !== b.nudge[axis]) parts.push(change(axisOf('nudge', axis), ...cm(a.nudge[axis], b.nudge[axis])));
   }
   return parts.join(t('detail.separator'));
 }
@@ -107,21 +167,24 @@ function inRange(axis, stored) {
 }
 
 /**
- * Message for a position typed outside the allowed range, in the numbers
- * shown on screen (stored range plus the scan offset).
- * @param {'x'|'y'} axis
+ * Message for a position or width typed outside the allowed range, in the
+ * numbers shown on screen (cm; stored range plus the scan offset).
+ * @param {'x'|'y'|'w'} axis
  * @returns {string}
  */
 export function rangeText(axis) {
-  return t(axis === 'x' ? 'app.pos.rangeX' : 'app.pos.rangeY', { min: r2(RANGE[axis][0] + OFF[axis]), max: r2(RANGE[axis][1] + OFF[axis]) });
+  // Rounded inward to 0.01 cm (0.1 mm), so both numbers shown are accepted.
+  const lo = Math.ceil((RANGE[axis][0] + OFF[axis]) * 10 - 1e-9) / 10;
+  const hi = Math.floor((RANGE[axis][1] + OFF[axis]) * 10 + 1e-9) / 10;
+  return t(RANGE_KEYS[axis] || RANGE_KEYS.y, { min: cmShort(lo), max: cmShort(hi) });
 }
 
 /**
- * Message for a shift typed outside the allowed range.
+ * Message for a shift typed outside the allowed range (cm).
  * @returns {string}
  */
 export function nudgeRangeText() {
-  return t('app.pos.rangeNudge', { max: LIMITS.nudgeMax });
+  return t('app.pos.rangeNudge', { max: cmShort(LIMITS.nudgeMax) });
 }
 
 /**
@@ -173,9 +236,12 @@ export function createPositions(els) {
   }
 
   // ---------- Table (wide screens) ----------
+  // Positions and widths in cm with two decimals (0.01 cm = 0.1 mm).
   for (const k of FIELD_KEYS) {
-    const x = numberInput('pos_' + k + '_x', named('app.pos.aria.x', k), '0.1', highlight(k));
-    const y = numberInput('pos_' + k + '_y', named('app.pos.aria.y', k), '0.1', highlight(k));
+    const x = numberInput('pos_' + k + '_x', named('app.pos.aria.x', k), '0.01', highlight(k));
+    const y = numberInput('pos_' + k + '_y', named('app.pos.aria.y', k), '0.01', highlight(k));
+    const w = numberInput('pos_' + k + '_w', named('app.pos.aria.w', k), '0.01',
+      { min: cmShort(LIMITS.fieldWMin), max: cmShort(LIMITS.fieldWMax), ...highlight(k) });
     const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ ', h('span', { i18n: 'app.pos.changedByAdmin' }));
     let pt = null;
     let ptMode = null;
@@ -186,29 +252,29 @@ export function createPositions(els) {
     }
     const tr = h('tr', { id: 'row_' + k },
       h('td', null, h('span', { class: 'pos-name', i18n: POS_LABELS[k] }), ' ', admin),
-      h('td', { class: 'num' }, withSpinButtons(x), ' ', h('span', { i18n: 'app.pos.mm' })),
-      h('td', { class: 'num' }, withSpinButtons(y), ' ', h('span', { i18n: 'app.pos.mm' })),
+      h('td', { class: 'num' }, withSpinButtons(x), ' ', h('span', { i18n: 'app.unit.cm' })),
+      h('td', { class: 'num' }, withSpinButtons(y), ' ', h('span', { i18n: 'app.unit.cm' })),
+      h('td', { class: 'num' }, withSpinButtons(w), ' ', h('span', { i18n: 'app.unit.cm' })),
       k === 'words2' ? h('td', { class: 'muted', i18n: 'app.pos.sameAsLine1' }) : h('td', { class: 'num' }, withSpinButtons(pt), ' ', ptMode));
     els.tableBody.appendChild(tr);
-    rows[k] = { tr, x, y, pt, ptMode, admin };
+    rows[k] = { tr, x, y, w, pt, ptMode, admin };
 
-    for (const axis of ['x', 'y']) {
+    for (const axis of AXES) {
       const input = rows[k][axis];
+      // The model changes only on a usable typed value, so a stored value
+      // that was never touched is saved exactly as it was (never re-rounded
+      // to the 0.01 cm shown).
       input.addEventListener('input', () => {
-        const v = parseFloat(input.value);
-        if (!isFinite(v)) return;
-        const stored = v - OFF[axis];
-        if (!inRange(axis, stored)) return;
+        const stored = storedFromCm(axis, input.value);
+        if (stored === null) return;
         note(els.note, '');
         model.fields[k][axis] = stored;
         changed();
       });
       // A value that was not used goes back to the one in use, with a reason.
       input.addEventListener('change', () => {
-        const v = parseFloat(input.value);
-        const ok = isFinite(v) && inRange(axis, v - OFF[axis]);
-        if (!ok) {
-          input.value = r2(model.fields[k][axis] + OFF[axis]);
+        if (storedFromCm(axis, input.value) === null) {
+          input.value = shownCm(axis, fieldValue(k, axis));
           note(els.note, rangeText(axis) + ' ' + t('app.pos.kept'));
         }
       });
@@ -231,8 +297,8 @@ export function createPositions(els) {
   // ---------- Cards with steppers (phones) ----------
   function stepper(k, what, label) {
     const out = h('output', { class: 'stepper__value', 'aria-live': 'polite', dir: 'ltr' });
-    const unit = what === 'pt' ? 'app.pos.pt' : 'app.pos.mm';
-    const step = what === 'pt' ? PT_STEP : MM_STEP;
+    const unit = what === 'pt' ? 'app.pos.pt' : 'app.unit.cm';
+    const step = what === 'pt' ? PT_STEP : cmShort(MM_STEP);
     const args = { what: { key: label }, step, unit: { key: unit } };
     const minus = h('button', { type: 'button', class: 'btn stepper__btn', i18nAttr: { 'aria-label': named('app.pos.aria.minus', k, args) }, ...highlight(k) }, '−');
     const plus = h('button', { type: 'button', class: 'btn stepper__btn', i18nAttr: { 'aria-label': named('app.pos.aria.plus', k, args) }, ...highlight(k) }, '+');
@@ -243,7 +309,7 @@ export function createPositions(els) {
         const next = Math.min(LIMITS.ptMax, Math.max(LIMITS.ptMin, Math.round((now + dir * PT_STEP) / PT_STEP) * PT_STEP));
         model.fields[k].pt = next;
       } else {
-        const next = r2(model.fields[k][what] + dir * MM_STEP);
+        const next = r2(fieldValue(k, what) + dir * MM_STEP);
         if (!inRange(what, next)) return;
         model.fields[k][what] = next;
       }
@@ -259,6 +325,7 @@ export function createPositions(els) {
   for (const k of FIELD_KEYS) {
     const sx = stepper(k, 'x', 'app.pos.stepX');
     const sy = stepper(k, 'y', 'app.pos.stepY');
+    const sw = stepper(k, 'w', 'app.pos.stepW');
     const sp = k === 'words2' ? null : stepper(k, 'pt', 'app.pos.stepPt');
     const auto = k === 'words2' ? null : h('button', { type: 'button', class: 'btn-link pos-card__auto', hidden: true,
       onClick: () => {
@@ -270,11 +337,11 @@ export function createPositions(els) {
     const admin = h('span', { class: 'badge badge--warn badge--admin', hidden: true }, '⚠ ', h('span', { i18n: 'app.pos.changedByAdmin' }));
     const card = h('div', { class: 'pos-card', id: 'card_' + k, dataset: { field: k } },
       h('div', { class: 'pos-card__head' }, h('b', { class: 'pos-name', i18n: POS_LABELS[k] }), ' ', admin),
-      sx.el, sy.el,
+      sx.el, sy.el, sw.el,
       sp ? sp.el : h('p', { class: 'muted small pos-card__note', i18n: 'app.pos.sizeSameAsLine1' }),
       auto);
     els.cards.appendChild(card);
-    cards[k] = { card, sx, sy, sp, auto, admin };
+    cards[k] = { card, sx, sy, sw, sp, auto, admin };
 
     const chip = h('button', { type: 'button', class: 'chip', 'aria-pressed': k === selected ? 'true' : 'false', dataset: { field: k },
       onClick: () => {
@@ -302,9 +369,14 @@ export function createPositions(els) {
   });
 
   // ---------- Filling, marks and sizes ----------
+  // A field's width in use: its own when valid, else the V1 width.
+  function fieldValue(k, axis) {
+    return axis === 'w' ? fieldWidth(k, model.fields[k].w) : model.fields[k][axis];
+  }
+
   function fillTable(only) {
     for (const k of only ? [only] : FIELD_KEYS) {
-      for (const axis of ['x', 'y']) rows[k][axis].value = r2(model.fields[k][axis] + OFF[axis]);
+      for (const axis of AXES) rows[k][axis].value = shownCm(axis, fieldValue(k, axis));
       if (rows[k].pt) rows[k].pt.value = model.fields[k].pt ?? '';
     }
   }
@@ -312,8 +384,9 @@ export function createPositions(els) {
   function fillCards() {
     for (const k of FIELD_KEYS) {
       const c = cards[k];
-      c.sx.out.textContent = t('app.pos.mmValue', { n: r2(model.fields[k].x + OFF.x).toFixed(2).replace(/0$/, '') });
-      c.sy.out.textContent = t('app.pos.mmValue', { n: r2(model.fields[k].y + OFF.y).toFixed(2).replace(/0$/, '') });
+      c.sx.out.textContent = t('app.unit.cmValue', { n: shownCm('x', fieldValue(k, 'x')) });
+      c.sy.out.textContent = t('app.unit.cmValue', { n: shownCm('y', fieldValue(k, 'y')) });
+      c.sw.out.textContent = t('app.unit.cmValue', { n: shownCm('w', fieldValue(k, 'w')) });
       if (c.sp) {
         const fixed = model.fields[k].pt;
         c.sp.out.textContent = fixed ? t('app.pos.ptValue', { n: fixed }) : t('app.pos.autoValue', { n: usedPt[k] ?? PT });
@@ -327,7 +400,7 @@ export function createPositions(els) {
     for (const k of FIELD_KEYS) {
       const a = now.fields[k];
       const b = base.fields[k];
-      const isChanged = a.x !== b.x || a.y !== b.y || a.pt !== b.pt;
+      const isChanged = a.x !== b.x || a.y !== b.y || a.w !== b.w || a.pt !== b.pt;
       rows[k].tr.classList.toggle('changed', isChanged);
       cards[k].card.classList.toggle('changed', isChanged);
     }
@@ -351,8 +424,8 @@ export function createPositions(els) {
     els.lockText.setAttribute('data-i18n', locked ? 'app.pos.locked' : 'app.pos.unlocked');
     els.lockText.textContent = t(locked ? 'app.pos.locked' : 'app.pos.unlocked');
     for (const k of FIELD_KEYS) {
-      for (const el of [rows[k].x, rows[k].y, rows[k].pt]) if (el) el.disabled = locked;
-      for (const s of [cards[k].sx, cards[k].sy, cards[k].sp]) {
+      for (const el of [rows[k].x, rows[k].y, rows[k].w, rows[k].pt]) if (el) el.disabled = locked;
+      for (const s of [cards[k].sx, cards[k].sy, cards[k].sw, cards[k].sp]) {
         if (!s) continue;
         s.minus.disabled = locked;
         s.plus.disabled = locked;
@@ -363,22 +436,25 @@ export function createPositions(els) {
     els.onLockChange(locked);
   }
 
-  // ---------- Shift (nudge) ----------
+  // ---------- Shift (nudge), in cm ----------
+  const nudgeFrom = (text) => {
+    const mm = parseCm(text);
+    return mm !== null && Math.abs(mm) <= LIMITS.nudgeMax ? mm : null;
+  };
   for (const [input, axis] of [[els.nudgeX, 'x'], [els.nudgeY, 'y']]) {
     numberField(input);
     withSpinButtons(input);
     input.addEventListener('input', () => {
-      const v = +input.value || 0;
-      if (Math.abs(v) > LIMITS.nudgeMax) return;
+      const mm = nudgeFrom(input.value);
+      if (mm === null) return;
       note(els.nudgeNote, '');
-      model.nudge[axis] = v;
+      model.nudge[axis] = mm;
       changed();
     });
     input.addEventListener('change', () => {
-      const v = Number(input.value);
-      if (input.value.trim() === '' || !isFinite(v) || Math.abs(v) > LIMITS.nudgeMax) {
+      if (nudgeFrom(input.value) === null) {
         if (input.value.trim() !== '') note(els.nudgeNote, nudgeRangeText() + ' ' + t('app.pos.kept'));
-        input.value = model.nudge[axis];
+        input.value = cmText(model.nudge[axis]);
       }
     });
   }
@@ -396,8 +472,8 @@ export function createPositions(els) {
     /** Copies the model into every input (after loading a template or a reset). */
     fill() {
       fillTable();
-      els.nudgeX.value = model.nudge.x;
-      els.nudgeY.value = model.nudge.y;
+      els.nudgeX.value = cmText(+model.nudge.x || 0);
+      els.nudgeY.value = cmText(+model.nudge.y || 0);
       markChanged();
       fillCards();
     },

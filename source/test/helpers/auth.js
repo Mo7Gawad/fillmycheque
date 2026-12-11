@@ -52,18 +52,22 @@ export function makeAuthApp(options = {}) {
 
 /**
  * Calls the API from a fresh client IP each time, so the per-IP limiter does
- * not interfere with tests that make many calls.
+ * not interfere with tests that make many calls. Sends the page layout
+ * header (X-Layout: 2) like the current pages; `extra.layout: false` leaves
+ * it out (a page loaded before the cheque setup layout).
  * @param {Function} app
  * @param {string} method
  * @param {string} path
  * @param {unknown} [body]
  * @param {CookieJar} [jar]
- * @param {object} [extra] more call() options
+ * @param {object} [extra] more call() options, plus `layout: false`
  */
 export function api(app, method, path, body, jar, extra = {}) {
   ipCounter = (ipCounter + 1) % 60000;
   const ip = '10.' + Math.floor(ipCounter / 250) + '.' + (ipCounter % 250) + '.9';
-  return call(app, { method, path, body, jar, ip, ...extra });
+  const { layout = true, ...rest } = extra;
+  const headers = { ...(layout ? { 'x-layout': '2' } : {}), ...(rest.headers || {}) };
+  return call(app, { method, path, body, jar, ip, ...rest, headers });
 }
 
 /**

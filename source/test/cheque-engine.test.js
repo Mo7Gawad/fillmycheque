@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  CHEQUE_ON_PAGE_X, CHEQUE_ON_PAGE_Y, DEFAULT_FIELDS, PT, PT_MM, SCAN_DX, SCAN_DY,
-  computeLayout, createMeasure, ddmmyyyy, figures, fitPt, splitTwoLines, validPt
+  CHEQUE_ON_PAGE_X, CHEQUE_ON_PAGE_Y, CROSSES, DEFAULT_FIELDS, PT, PT_MM, SCAN_DX, SCAN_DY,
+  computeLayout, createMeasure, crossesFor, ddmmyyyy, figures, fitPt, splitTwoLines, validPt
 } from '../public/js/app/cheque.js';
 import { runV1 } from './fixtures/v1-engine.js';
 
@@ -196,5 +196,29 @@ describe('layout matches V1 to 0.01 mm', () => {
     const layout = compare({ amount: '1500.50', payee: 'Sara Ali', customWords }, 'custom words');
     assert.ok(layout.items.some((i) => i.field === 'words1' && i.text.startsWith('Fifteen Hundred')));
     compare({ amount: '1500.5', payee: 'Sara Ali', customWords }, 'custom words for another amount');
+  });
+});
+
+describe('cheque size', () => {
+  it('places the crosses 20 mm from the corners; 195 x 95 gives the V1 crosses', () => {
+    assert.deepEqual(crossesFor({ w: 195, h: 95 }), CROSSES.map(([x, y, label]) => ({ x, y, label })));
+    assert.deepEqual(crossesFor(), crossesFor({ w: 195, h: 95 }));
+    assert.deepEqual(crossesFor({ w: 150, h: 70 }), [{ x: 20, y: 20, label: 'A' }, { x: 130, y: 50, label: 'B' }]);
+    const sample = (cheque) => computeLayout({ sample: true, fields: DEFAULT_FIELDS, nudge: { x: 0, y: 0 }, values: {}, cheque,
+      measure: createMeasure(fakeCtx()) });
+    assert.deepEqual(sample(undefined).crosses, sample({ w: 195, h: 95 }).crosses);
+    assert.deepEqual(sample({ w: 180, h: 85 }).crosses[1], { x: 160, y: 65, label: 'B' });
+    // The cheque size moves nothing else.
+    assert.deepEqual(sample({ w: 180, h: 85 }).items, sample(undefined).items);
+  });
+
+  it('splits on the given line 1 width (V1 width by default)', () => {
+    const measure = createMeasure(fakeCtx());
+    const text = 'One Hundred Million Two Hundred Thousand Three Hundred and Forty-Five Dirhams Only';
+    assert.deepEqual(splitTwoLines(text, 11, measure), splitTwoLines(text, 11, measure, DEFAULT_FIELDS.words1.w));
+    const [narrow] = splitTwoLines(text, 11, measure, 50);
+    const [wide] = splitTwoLines(text, 11, measure);
+    assert.ok(narrow.length < wide.length);
+    assert.ok(measure(narrow, 11) <= 50);
   });
 });

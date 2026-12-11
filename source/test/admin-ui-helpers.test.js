@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ACTION_LABELS, actionLabel, auditQuery, DAY_CHOICES, detailText, formatTime } from '../public/js/admin/audit.js';
 import {
@@ -17,13 +17,19 @@ import { adminErrorText, describeAdminError } from '../public/js/admin/messages.
 import { formatCount, meterModels, meterState, meterValueText, WARN_AT } from '../public/js/admin/meters.js';
 import { sessionLeftText } from '../public/js/admin/state.js';
 import { STEP_UP_VERBS, stepUpText } from '../public/js/admin/stepup.js';
-import { adminBadge, nextVersionName, noteCounter, saveLabel } from '../public/js/admin/support.js';
+import {
+  adminBadge, chequeLabel, chequeRangeText, chequeSizeFromCm, nextVersionName, noteCounter, readyText, saveLabel, supportEdits, supportModel, withBank
+} from '../public/js/admin/support.js';
+import { localDetail } from '../public/js/lib/detail-text.js';
+import { useLang } from '../public/js/lib/i18n.js';
+import { STANDARD_CHEQUE, enbdFields } from '../public/js/shared/cheque-geometry.js';
 import { dayLabel, permsText, tabLabel, unblockedText } from '../public/js/admin/users.js';
 import { qrMatrix } from '../public/js/lib/qr.js';
 import { ACTION_CODES } from '../server/repo/audit.js';
 import { newRecoveryCodes, normaliseRecoveryCode, RECOVERY_ALPHABET as SERVER_ALPHABET } from '../server/crypto/codes.js';
 import { formatManualKey, generateSecret, otpauthUri } from '../server/crypto/totp.js';
-import { nextVersionName as serverNextVersionName } from '../server/routes/admin-support.js';
+import { nextVersionName as serverNextVersionName, supportDetail } from '../server/routes/admin-support.js';
+import { describeChanges } from '../server/repo/templates.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -338,5 +344,83 @@ describe('admin pages', () => {
   it('show the copyright footer on the sign-in screens too', () => {
     const html = pages.find(([name]) => name === 'admin.html')[1];
     assert.match(html, /<\/main>\s*<footer class="auth-footer" id="signin-footer"[^>]*>© 2026 Mohamed Abdelgawwad/);
+  });
+});
+
+describe('support mode: cheque block helpers', () => {
+  after(() => useLang('en'));
+  const layout = () => ({ fields: enbdFields(), nudge: { x: 0, y: 0 }, cheque: { ...STANDARD_CHEQUE } });
+  const OTHER = { bank: 'other', w: 180, h: 85, place: 'right' };
+
+  it('Emirates NBD fills its size and keeps the placement; Other bank keeps the size', () => {
+    assert.deepEqual(withBank(OTHER, 'enbd'), { bank: 'enbd', w: 195, h: 95, place: 'right' });
+    assert.deepEqual(withBank({ ...STANDARD_CHEQUE, place: 'left' }, 'other'), { bank: 'other', w: 195, h: 95, place: 'left' });
+  });
+
+  it('reads the cheque size in cm within the limits (Arabic digits too)', () => {
+    assert.equal(chequeSizeFromCm('w', '18'), 180);
+    assert.equal(chequeSizeFromCm('w', '10'), 100);
+    assert.equal(chequeSizeFromCm('w', '21'), 210);
+    assert.equal(chequeSizeFromCm('w', '9.9'), null);
+    assert.equal(chequeSizeFromCm('w', '21.1'), null);
+    assert.equal(chequeSizeFromCm('h', '٨٫٥'), 85);
+    assert.equal(chequeSizeFromCm('h', '5'), 50);
+    assert.equal(chequeSizeFromCm('h', '12'), 120);
+    assert.equal(chequeSizeFromCm('h', '4.9'), null);
+    assert.equal(chequeSizeFromCm('h', '12.1'), null);
+    assert.equal(chequeSizeFromCm('h', 'abc'), null);
+    assert.equal(chequeSizeFromCm('h', ''), null);
+    assert.equal(chequeRangeText(), 'Width 10-21 cm, height 5-12 cm.');
+  });
+
+  it('describes cheque, width and shift edits in cm', () => {
+    const from = layout();
+    assert.equal(supportEdits(from, layout()), '');
+    const to = layout();
+    to.fields.date.w = 49;
+    to.nudge.x = 1;
+    to.cheque = OTHER;
+    assert.equal(supportEdits(from, to),
+      'Date Width 5.20 cm → 4.90 cm; Shift X 0.00 cm → 0.10 cm; Cheque Emirates NBD, 19.5 × 9.5 cm, Middle → Other bank, 18 × 8.5 cm, Right side');
+    assert.equal(chequeLabel({ bank: 'other', w: 182.5, h: 80, place: 'left' }), 'Other bank, 18.25 × 8 cm, Left side');
+  });
+
+  it('shows the ready flag read-only and fills a missing cheque with the standard one', () => {
+    assert.equal(readyText(true), 'Printer ready: Yes');
+    assert.equal(readyText(false), 'Printer ready: Not yet');
+    const model = supportModel({ fields: enbdFields(), nudge: { x: 3.05, y: 0.35 } });
+    assert.deepEqual(model.cheque, STANDARD_CHEQUE);
+    assert.equal(model.nudge.x, 3.05);
+    // Each call gives its own copy: editing the model leaves the base alone.
+    const tpl = layout();
+    const a = supportModel(tpl);
+    a.cheque.place = 'left';
+    assert.equal(supportModel(tpl).cheque.place, 'middle');
+  });
+
+  it('words the cm audit details in Arabic and keeps the English stored text', async () => {
+    const from = layout();
+    const to = layout();
+    to.fields.figures.x -= 2;
+    to.fields.date.w = 49;
+    to.fields.payee.pt = 12;
+    to.nudge.y = 0.5;
+    to.cheque = OTHER;
+    const support = supportDetail(from, to);
+    const user = describeChanges(from, to);
+    assert.equal(localDetail(support), support);
+    assert.equal(localDetail(user), user);
+    await useLang('ar');
+    const ar = localDetail(support);
+    assert.notEqual(ar, support);
+    assert.match(ar, /سم/);
+    assert.match(ar, /الشيك/);
+    assert.match(ar, /بنك آخر/);
+    assert.match(ar, /يمين/);
+    assert.doesNotMatch(ar, /Amount|Shift|Cheque|width| cm/);
+    assert.doesNotMatch(localDetail(user), /Amount|Whole print|Cheque|width| cm/);
+    // Older entries in mm are still worded.
+    assert.doesNotMatch(localDetail('Amount X 139.95 → 137.95'), /Amount/);
+    await useLang('en');
   });
 });
