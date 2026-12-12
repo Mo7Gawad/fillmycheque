@@ -1958,6 +1958,24 @@ tr.changed .pos-name::after,
   font-weight: 700;
 }
 
+/* While measuring, the sample text and the other boxes stay visible but
+   faint, so the eye goes to the distance being measured. */
+.art-chequepic--measure .art-samples {
+  opacity: 0.3;
+}
+
+.art-chequepic--measure .art-area:not(.art-area--on) {
+  opacity: 0.5;
+}
+
+/* Measure labels keep a light outline so they read over the sample text. */
+.art-chequepic--measure .art-focus .art-label {
+  paint-order: stroke;
+  stroke: var(--surface, #fff);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+
 .art-sample-line {
   stroke: var(--muted);
   stroke-width: 2;

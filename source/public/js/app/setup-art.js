@@ -177,7 +177,7 @@ export function chequeArt(opts) {
     for (const k of FIELD_KEYS) if (opts.m[k]) areas.push(area(k, opts.m[k], opts.focus === k));
   }
   const root = svg('svg', {
-    class: 'art__svg art-chequepic',
+    class: 'art__svg art-chequepic' + (opts.focus ? ' art-chequepic--measure' : ''),
     viewBox: [-PAD.left, -PAD.top, fmt(w + PAD.left + PAD.right), fmt(ht + PAD.top + PAD.bottom)].join(' ')
   },
   svg('rect', { class: 'art-cheque', x: 0, y: 0, width: fmt(w), height: fmt(ht), rx: 1.5 }),
