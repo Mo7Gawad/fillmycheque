@@ -609,6 +609,8 @@ $('menu-logout').addEventListener('click', logout);
 function setActivityBadge(n) {
   const unread = Number(n) || 0;
   const badge = $('menu-activity-badge');
+  // The admin's workspace page removes the Activity item, badge included.
+  if (!badge) return;
   bindText(badge, 'app.act.new', { n: unread });
   badge.hidden = unread <= 0;
 }
